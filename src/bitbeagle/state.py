@@ -27,6 +27,9 @@ class AppState:
     port: str = "8000"
     device_name: str = "My Phone"
 
+    # Folder info cache (async scanning)
+    folder_summary: str = ""
+
     # Interfaces
     interfaces: List[Tuple[str, str]] = field(default_factory=list)
     iface_index: int = 0

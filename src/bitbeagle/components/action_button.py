@@ -14,18 +14,13 @@ def ActionButton(
     on_click=None,
     kind: str = "primary",   # "primary" | "secondary" | "destructive"
     width=None,
+    height=46,
     disabled: bool = False,
 ) -> ft.Control:
-    """A button that runs an action and shows a loading spinner while waiting.
-
-    The `on_click` callback can be either:
-    - a plain function (sync) → button is disabled only during the callback
-    - a coroutine function (async) → spinner shows until the coroutine completes
-    """
+    """A button that runs an action and shows a loading spinner while waiting."""
 
     is_loading = {"value": False}
 
-    # --- Palette per kind ------------------------------------------------
     if kind == "primary":
         bg, fg, border = P["primary"], P["on_primary"], None
         hover_bg = P["primary_hover"]
@@ -36,7 +31,6 @@ def ActionButton(
         bg, fg, border = "transparent", P["text_dim"], P["border_strong"]
         hover_bg = P["surface_hover"]
 
-    # --- Inner content (label / spinner) --------------------------------
     label_row = ft.Row(
         [
             ft.Icon(icon, size=18, color=fg) if icon else ft.Container(),
@@ -62,7 +56,7 @@ def ActionButton(
 
     btn = ft.Container(
         content=content,
-        height=44,
+        height=height,
         width=width,
         bgcolor=bg,
         border=ft.Border.all(1, border) if border else None,

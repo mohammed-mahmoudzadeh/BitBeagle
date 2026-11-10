@@ -14,15 +14,12 @@ def page_scaffold(
     page_width: int = 1200,
     actions: list | None = None,
 ) -> ft.Control:
-    """Wrap a view's content in a consistent, responsive page structure.
+    """Wrap a view's content in a consistent, responsive page structure."""
 
-    - Desktop (>= md): centered, max-width 880, WITH header
-    - Mobile: full-width with 16px gutters, NO header
-    """
     is_desktop = page_width >= BP.md
     max_w = 880 if is_desktop else None
 
-    # ---- Header: only on desktop ----
+    # ---- Header ----
     header = ft.Container()
     if is_desktop:
         title_col = ft.Column(
@@ -64,7 +61,6 @@ def page_scaffold(
     )
 
     if max_w:
-        # Desktop: centered container
         return ft.Row(
             [
                 ft.Container(

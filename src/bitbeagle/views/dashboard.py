@@ -6,7 +6,6 @@ import flet as ft
 import os
 
 from ..config import IS_ANDROID
-from ..core.fileinfo import scan_folder
 from ..core.share.android_services import (
     is_ignoring_battery_optimizations,
     has_storage_permission,
@@ -21,6 +20,7 @@ from ._scaffold import page_scaffold
 
 
 def _format_android_path(path: str) -> tuple[str, str]:
+    """Format an Android path into a short display name and a relative path."""
     if not path:
         return "No folder selected", ""
     path = path.rstrip("/")
@@ -36,6 +36,7 @@ def _format_android_path(path: str) -> tuple[str, str]:
 # Copy button (spinner → checkmark → revert)
 # ============================================================
 def _copy_url_button(P, handlers, size):
+    """An icon button that copies the access URL and shows a temporary checkmark."""
     is_done = {"value": False}
     is_loading = {"value": False}
     state_ref = {
@@ -106,6 +107,7 @@ def _copy_url_button(P, handlers, size):
 # Open button (spinner only, until the browser opens)
 # ============================================================
 def _open_url_button(P, handlers, size):
+    """An icon button that opens the access URL in the browser."""
     is_loading = {"value": False}
     state_ref = {
         "icon": ft.Icon(ft.Icons.OPEN_IN_NEW_ROUNDED, size=22, color=P["text_dim"]),
@@ -166,11 +168,12 @@ def _open_url_button(P, handlers, size):
 
 
 def build_dashboard(P, state, handlers, page_width=1200):
+    """Build the main dashboard view with server controls, access URL, and shared folder."""
     toggle_server = handlers["toggle_server"]
     is_narrow = page_width < BP.md
 
     # ============================================================
-    # Warning Banners
+    # Warning banners (Android only)
     # ============================================================
     banners = []
     if IS_ANDROID:
@@ -205,7 +208,7 @@ def build_dashboard(P, state, handlers, page_width=1200):
             banners.append(ft.Container(height=Space.md))
 
     # ============================================================
-    # Hero — access URL
+    # Hero card — access URL + quick actions
     # ============================================================
     link_icon_size = 30 if is_narrow else 34
     url_text_size = 17 if is_narrow else 20
@@ -266,11 +269,13 @@ def build_dashboard(P, state, handlers, page_width=1200):
     hero = SectionCard(P, dark=state.dark, padding=Space.lg, content=hero_content)
 
     # ============================================================
-    # Server card
+    # Server card — port, interface, and start/stop controls
     # ============================================================
-
-    # --- PORT FIELD ---
+    # The Port field must look identical to the Interface field in both
+    # the active and disabled states. To achieve this, we wrap the TextField
+    # in a Row/Container structure that matches the Interface's outer Container.
     if state.server_running:
+        # Disabled state: plain text inside a styled Container
         port_field = ft.Container(
             content=ft.Text(state.port, color=P["text_muted"], size=15),
             height=46,
@@ -281,12 +286,37 @@ def build_dashboard(P, state, handlers, page_width=1200):
             alignment=ft.Alignment.CENTER_LEFT,
         )
     else:
-        port_field = TextInput(
-            P, hint="8000", value=state.port,
-            on_change=lambda e: handlers["set_port"](e.control.value),
+        # Active state: TextField inside a Row (to fill width) inside a Container (for border/bg)
+        port_field = ft.Container(
+            content=ft.Row(
+                [
+                    ft.TextField(
+                        value=state.port,
+                        on_change=lambda e: handlers["set_port"](e.control.value),
+                        height=44,
+                        bgcolor=ft.Colors.TRANSPARENT,
+                        color=P["text"],
+                        text_style=ft.TextStyle(color=P["text"], size=15),
+                        content_padding=ft.Padding.symmetric(horizontal=Space.md, vertical=0),
+                        border=ft.InputBorder.NONE,
+                        cursor_color=P["primary"],
+                        expand=True,  # Fill the full width of the Row
+                    ),
+                ],
+                height=46,
+                expand=True,
+                alignment=ft.MainAxisAlignment.START,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            height=46,
+            bgcolor=P["bg"],
+            border=ft.Border.all(1, P["border"]),
+            border_radius=Radius.lg,
+            padding=0,
+            expand=True,  # Fill the full width of LabeledField
         )
 
-    # --- INTERFACE FIELD (Custom Modern Dropdown) ---
+    # Build the list of interface options for the popup menu.
     iface_options = [
         ft.PopupMenuItem(
             content=ft.Container(
@@ -342,8 +372,6 @@ def build_dashboard(P, state, handlers, page_width=1200):
     )
 
     if not state.server_running:
-        # NOTE: Flet 1.0.4 does not support menu_style or menu_padding in PopupMenuButton.
-        # We apply background color, shape, and elevation directly.
         iface_control = ft.PopupMenuButton(
             content=iface_control_base,
             items=iface_options,
@@ -362,16 +390,48 @@ def build_dashboard(P, state, handlers, page_width=1200):
         iface_control = iface_control_base
 
     if is_narrow:
+        # Mobile: stack fields vertically with tighter spacing to prevent scrolling.
         port_iface_block = ft.Column(
             [
                 LabeledField(P, "Port", port_field),
-                ft.Container(height=Space.md),
+                ft.Container(height=Space.sm),
                 LabeledField(P, "Interface", iface_control),
             ],
             spacing=0,
             tight=True,
         )
+        server_content = ft.Column(
+            [
+                port_iface_block,
+                vspace(Space.md),
+                ft.Row(
+                    [
+                        ft.Container(
+                            content=(
+                                ActionButton(P, "Stop Server", icon=ft.Icons.POWER_SETTINGS_NEW_ROUNDED,
+                                             on_click=toggle_server, kind="destructive")
+                                if state.server_running else
+                                ActionButton(P, "Start Server", icon=ft.Icons.POWER_SETTINGS_NEW_ROUNDED,
+                                             on_click=toggle_server, kind="primary")
+                            ),
+                            expand=True,
+                        ),
+                        ft.Container(width=Space.sm),
+                        ft.Container(
+                            content=ActionButton(P, "Refresh IP", icon=ft.Icons.SYNC_ROUNDED,
+                                                 on_click=handlers["refresh_ip"], kind="secondary",
+                                                 disabled=state.server_running),
+                            expand=True,
+                        ),
+                    ],
+                    spacing=0, wrap=False,
+                ),
+            ],
+            spacing=0,
+            tight=True,
+        )
     else:
+        # Desktop: place port and interface side-by-side, and push buttons to the bottom.
         port_iface_block = ft.Row(
             [
                 ft.Container(
@@ -387,36 +447,36 @@ def build_dashboard(P, state, handlers, page_width=1200):
             spacing=0,
             vertical_alignment=ft.CrossAxisAlignment.START,
         )
-
-    server_content = ft.Column(
-        [
-            port_iface_block,
-            vspace(Space.lg),
-            ft.Row(
-                [
-                    ft.Container(
-                        content=(
-                            ActionButton(P, "Stop Server", icon=ft.Icons.POWER_SETTINGS_NEW_ROUNDED,
-                                         on_click=toggle_server, kind="destructive")
-                            if state.server_running else
-                            ActionButton(P, "Start Server", icon=ft.Icons.POWER_SETTINGS_NEW_ROUNDED,
-                                         on_click=toggle_server, kind="primary")
+        server_content = ft.Column(
+            [
+                port_iface_block,
+                ft.Row(
+                    [
+                        ft.Container(
+                            content=(
+                                ActionButton(P, "Stop Server", icon=ft.Icons.POWER_SETTINGS_NEW_ROUNDED,
+                                             on_click=toggle_server, kind="destructive")
+                                if state.server_running else
+                                ActionButton(P, "Start Server", icon=ft.Icons.POWER_SETTINGS_NEW_ROUNDED,
+                                             on_click=toggle_server, kind="primary")
+                            ),
+                            expand=True,
                         ),
-                        expand=True,
-                    ),
-                    ft.Container(width=Space.sm),
-                    ft.Container(
-                        content=ActionButton(P, "Refresh IP", icon=ft.Icons.SYNC_ROUNDED,
-                                             on_click=handlers["refresh_ip"], kind="secondary",
-                                             disabled=state.server_running),
-                        expand=True,
-                    ),
-                ],
-                spacing=0, wrap=False,
-            ),
-        ],
-        spacing=0, tight=True,
-    )
+                        ft.Container(width=Space.sm),
+                        ft.Container(
+                            content=ActionButton(P, "Refresh IP", icon=ft.Icons.SYNC_ROUNDED,
+                                                 on_click=handlers["refresh_ip"], kind="secondary",
+                                                 disabled=state.server_running),
+                            expand=True,
+                        ),
+                    ],
+                    spacing=0, wrap=False,
+                ),
+            ],
+            spacing=0,
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            expand=True,
+        )
 
     server_card = SectionCard(
         P, dark=state.dark, title="Server",
@@ -426,8 +486,40 @@ def build_dashboard(P, state, handlers, page_width=1200):
     )
 
     # ============================================================
-    # Shared folder card
+    # Shared folder card — folder info and action buttons
     # ============================================================
+
+    def _folder_info_block(name, path, summary, icon):
+        """A row with a folder icon and two lines of text (name and path/summary)."""
+        return ft.Container(
+            content=ft.Row(
+                [
+                    ft.Container(
+                        content=ft.Icon(icon, size=24, color=P["text"]),
+                        width=40,
+                        alignment=ft.Alignment.CENTER,
+                    ),
+                    ft.Container(width=8),
+                    ft.Column([
+                        ft.Text(name, color=P["text"], size=15,
+                                weight=ft.FontWeight.W_600, max_lines=1,
+                                overflow=ft.TextOverflow.ELLIPSIS),
+                        ft.Container(height=2),
+                        ft.Text(
+                            f"{path}  ·  {summary}" if path else summary,
+                            color=P["text_muted"], size=12,
+                            weight=ft.FontWeight.W_400, max_lines=1,
+                            overflow=ft.TextOverflow.ELLIPSIS,
+                            tooltip=f"{path}  ·  {summary}" if path else summary,
+                        ),
+                    ], spacing=0, tight=True, expand=True),
+                ],
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            padding=ft.Padding.only(top=Space.sm, bottom=Space.sm),
+        )
+
+    # The action buttons are always placed side-by-side (Row) for both mobile and desktop.
     folder_buttons = ft.Row(
         [
             ft.Container(
@@ -442,18 +534,15 @@ def build_dashboard(P, state, handlers, page_width=1200):
                 expand=True,
             ),
         ],
-        spacing=0, wrap=False,
+        spacing=0,
+        wrap=False,
     )
 
     if state.share_dir:
-        try:
-            info = scan_folder(state.share_dir)
-            folder_summary = info.summary_hidden_count
-        except Exception:
-            folder_summary = "Unable to read folder"
-
         folder_name, folder_path = _format_android_path(state.share_dir)
+        folder_summary = state.folder_summary or "Scanning..."
 
+        # Choose an appropriate icon based on the platform and folder type.
         if IS_ANDROID and folder_name == "Internal Storage":
             folder_icon = ft.Icons.PHONE_ANDROID_ROUNDED
         elif not IS_ANDROID and state.share_dir == str(os.path.expanduser("~")):
@@ -461,85 +550,70 @@ def build_dashboard(P, state, handlers, page_width=1200):
         else:
             folder_icon = ft.Icons.FOLDER_ROUNDED
 
-        folder_info = ft.Container(
-            content=ft.Row(
+        if is_narrow:
+            folder_content = ft.Column(
                 [
-                    ft.Container(content=ft.Icon(folder_icon, size=24, color=P["text"]),
-                                 width=44, height=44, alignment=ft.Alignment.CENTER),
-                    ft.Container(width=Space.md),
-                    ft.Column([
-                        ft.Text(folder_name, color=P["text"], size=14,
-                                weight=ft.FontWeight.W_600, max_lines=1,
-                                overflow=ft.TextOverflow.ELLIPSIS),
-                        ft.Text(f"{folder_path}  ·  {folder_summary}" if folder_path else folder_summary,
-                                color=P["text_muted"], size=11, weight=ft.FontWeight.W_400,
-                                max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-                    ], spacing=2, tight=True, expand=True),
+                    _folder_info_block(folder_name, folder_path, folder_summary, folder_icon),
+                    vspace(Space.md),
+                    folder_buttons,
                 ],
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            ),
-            padding=ft.Padding.symmetric(horizontal=0, vertical=Space.sm),
-            bgcolor=ft.Colors.TRANSPARENT,
-        )
-
-        divider = ft.Container(height=1, bgcolor=P["border"],
-                               margin=ft.Margin.only(top=Space.md, bottom=Space.sm))
-
-        folder_content = ft.Column(
-            [folder_buttons, divider, ft.Container(expand=True), folder_info, ft.Container(expand=True)],
-            spacing=0, tight=True, expand=True,
-        )
+                spacing=0,
+                tight=True,
+            )
+        else:
+            folder_content = ft.Column(
+                [
+                    _folder_info_block(folder_name, folder_path, folder_summary, folder_icon),
+                    folder_buttons,
+                ],
+                spacing=0,
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                expand=True,
+            )
     else:
-        placeholder_icon = ft.Container(
-            content=ft.Icon(ft.Icons.FOLDER_OPEN_ROUNDED, size=24, color=P["text_muted"]),
-            width=44, height=44, border_radius=Radius.md,
-            bgcolor=P["surface_2"], border=ft.Border.all(1, P["border"]),
-            alignment=ft.Alignment.CENTER,
-        )
+        placeholder_icon = ft.Icons.FOLDER_OPEN_ROUNDED
 
-        placeholder = ft.Container(
-            content=ft.Row(
+        if is_narrow:
+            folder_content = ft.Column(
                 [
-                    placeholder_icon,
-                    ft.Container(width=Space.md),
-                    ft.Column(
-                        [
-                            ft.Text("No folder selected", color=P["text"], size=14,
-                                    weight=ft.FontWeight.W_600, max_lines=1,
-                                    overflow=ft.TextOverflow.ELLIPSIS),
-                            ft.Container(height=2),
-                            ft.Text("Pick a folder to start sharing", color=P["text_muted"],
-                                    size=11, weight=ft.FontWeight.W_400, max_lines=2,
-                                    overflow=ft.TextOverflow.ELLIPSIS),
-                        ],
-                        spacing=0, tight=True, expand=True,
+                    _folder_info_block(
+                        "No folder selected",
+                        "",
+                        "Pick a folder to start sharing",
+                        placeholder_icon,
                     ),
+                    vspace(Space.md),
+                    folder_buttons,
                 ],
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            ),
-            padding=ft.Padding.symmetric(horizontal=0, vertical=Space.sm),
-            bgcolor=ft.Colors.TRANSPARENT,
-        )
-
-        divider = ft.Container(height=1, bgcolor=P["border"],
-                               margin=ft.Margin.only(top=Space.md, bottom=Space.sm))
-
-        folder_content = ft.Column(
-            [folder_buttons, divider, ft.Container(expand=True), placeholder, ft.Container(expand=True)],
-            spacing=0, tight=True, expand=True,
-        )
+                spacing=0,
+                tight=True,
+            )
+        else:
+            folder_content = ft.Column(
+                [
+                    _folder_info_block(
+                        "No folder selected",
+                        "",
+                        "Pick a folder to start sharing",
+                        placeholder_icon,
+                    ),
+                    folder_buttons,
+                ],
+                spacing=0,
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                expand=True,
+            )
 
     folder = SectionCard(
-        P, dark=state.dark, title="Shared Folder", subtitle=None,
+        P, dark=state.dark, title="Shared Folder",
+        subtitle="Choose a folder to share over the network.",
         padding=ft.Padding.symmetric(horizontal=Space.lg, vertical=Space.lg),
         content=folder_content,
     )
 
     # ============================================================
-    # Layout
+    # Layout — stack on mobile, side-by-side on desktop
     # ============================================================
-    CARD_HEIGHT = 235
-
     if is_narrow:
         cards_section = ft.Column(
             [server_card, ft.Container(height=Space.sm), folder],
@@ -547,10 +621,11 @@ def build_dashboard(P, state, handlers, page_width=1200):
             tight=True,
         )
     else:
+        # Both cards share the same fixed height for perfect horizontal alignment.
         cards_section = ft.Row(
             [
-                ft.Container(content=server_card, expand=7, height=CARD_HEIGHT),
-                ft.Container(content=folder, expand=5, height=CARD_HEIGHT),
+                ft.Container(content=server_card, expand=7, height=265),
+                ft.Container(content=folder, expand=5, height=265),
             ],
             spacing=Space.md,
             vertical_alignment=ft.CrossAxisAlignment.START,
@@ -561,7 +636,7 @@ def build_dashboard(P, state, handlers, page_width=1200):
 
     return page_scaffold(
         P, title="Dashboard",
-        subtitle="Server and controls",
+        subtitle="Server status and controls",
         content=body_content,
         page_width=page_width,
     )

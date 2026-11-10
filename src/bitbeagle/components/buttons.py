@@ -16,10 +16,10 @@ def _label(icon, text, color):
                   alignment=ft.MainAxisAlignment.CENTER, tight=True)
 
 
-def _btn(*, content, bg, border, hover_bg, on_click, width, disabled=False):
+def _btn(*, content, bg, border, hover_bg, on_click, width, height, disabled=False):
     c = ft.Container(
         content=content,
-        height=44,
+        height=height,
         width=width,
         bgcolor=bg,
         border=ft.Border.all(1, border) if border else None,
@@ -45,7 +45,7 @@ def _btn(*, content, bg, border, hover_bg, on_click, width, disabled=False):
     return c
 
 
-def PrimaryButton(P, text, icon=None, on_click=None, width=None, disabled=False):
+def PrimaryButton(P, text, icon=None, on_click=None, width=None, height=44, disabled=False):
     return _btn(
         content=_label(icon, text, P["on_primary"]),
         bg=P["primary"],
@@ -53,11 +53,12 @@ def PrimaryButton(P, text, icon=None, on_click=None, width=None, disabled=False)
         hover_bg=P["primary_hover"],
         on_click=on_click,
         width=width,
+        height=height,
         disabled=disabled,
     )
 
 
-def SecondaryButton(P, text, icon=None, on_click=None, width=None, disabled=False):
+def SecondaryButton(P, text, icon=None, on_click=None, width=None, height=44, disabled=False):
     return _btn(
         content=_label(icon, text, P["text_dim"]),
         bg="transparent",
@@ -65,11 +66,12 @@ def SecondaryButton(P, text, icon=None, on_click=None, width=None, disabled=Fals
         hover_bg=P["surface_hover"],
         on_click=on_click,
         width=width,
+        height=height,
         disabled=disabled,
     )
 
 
-def DestructiveButton(P, text, icon=None, on_click=None, width=None):
+def DestructiveButton(P, text, icon=None, on_click=None, width=None, height=44):
     return _btn(
         content=_label(icon, text, P["error"]),
         bg="transparent",
@@ -77,6 +79,7 @@ def DestructiveButton(P, text, icon=None, on_click=None, width=None):
         hover_bg=P["error_bg"],
         on_click=on_click,
         width=width,
+        height=height,
     )
 
 

@@ -27,6 +27,7 @@ from .components import (
     AppBar, NavSidebar, StatusChip, IconActionButton,
 )
 from .core.network import get_all_ips
+from .core.fileinfo import scan_folder
 from .core.server import FlaskServer, PortInUseError
 from .views import build_view
 
@@ -190,7 +191,7 @@ def main(page: Page):
     if splash_icon_src:
         logo_widget: ft.Control = ft.Image(
             src=splash_icon_src,
-            width=200, # Slightly larger, but not overwhelming
+            width=200,
             height=200,
             fit=ft.BoxFit.CONTAIN,
         )
@@ -232,25 +233,18 @@ def main(page: Page):
     splash_layer = ft.Container(
         content=ft.Column(
             [
-                # --- Top space: visually smaller (optical center) ---
                 ft.Container(expand=5),
-                
-                # --- Center: logo ---
                 logo_widget,
-                
-                # --- Bottom space: visually larger to balance the text below ---
                 ft.Container(expand=6),
-                
-                # --- Text + dots pinned to the bottom ---
                 brand_text,
                 ft.Container(height=10),
                 subtitle_text,
                 ft.Container(height=40),
                 dots_container,
-                ft.Container(height=64), # Safe bottom padding for mobile
+                ft.Container(height=64),
             ],
-            spacing=0, tight=True, 
-            horizontal_alignment=ft.CrossAxisAlignment.CENTER, 
+            spacing=0, tight=True,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
             alignment=ft.MainAxisAlignment.CENTER,
         ),
         bgcolor=p["bg"], alignment=ft.Alignment.CENTER, expand=True,
@@ -444,16 +438,13 @@ def main(page: Page):
         state.iface_label = label
         state.iface_ip = ip
 
-    # --- refresh_ip is now async so ActionButton can show a spinner ---
     async def refresh_ip(e=None):
         try:
-            # Run the blocking scan in a background thread
             loop = asyncio.get_running_loop()
             ips = await loop.run_in_executor(None, get_all_ips)
             _apply_interfaces(ips)
             log(f"Detected {len(ips)} interfaces — {state.iface_label} · {state.iface_ip}", "ok")
             render()
-            # Give Flet a moment to flush the update.
             await asyncio.sleep(0.05)
         except Exception as ex:
             log(f"Refresh failed: {ex}", "err")
@@ -504,10 +495,6 @@ def main(page: Page):
             state.port = "8000"
             port = 8000
 
-        # ---- Always re-scan interfaces before binding ----
-        # The previous state.interfaces list may be stale (Wi-Fi dropped,
-        # IP renewed, etc.) since the app launched. get_all_ips() runs in
-        # an executor, so it does not block the UI thread.
         try:
             loop = asyncio.get_running_loop()
             ips = await loop.run_in_executor(None, get_all_ips)
@@ -519,7 +506,6 @@ def main(page: Page):
 
         valid_ips = {ip for _, ip in state.interfaces}
         if state.iface_ip not in valid_ips:
-            # Safe fallback: bind to loopback only (local access).
             log("No LAN interface available — binding to 127.0.0.1 (local only).", "warn")
             state.iface_label = "Localhost"
             state.iface_ip = "127.0.0.1"
@@ -561,8 +547,6 @@ def main(page: Page):
             if "Address already in use" in str(ex):
                 log(f"Port {port} is busy. Try another.", "err")
             elif "Cannot assign requested address" in str(ex):
-                # Safety net: bind host turned out to be invalid despite the
-                # pre-check. Retry once on loopback (always bindable, safe).
                 log(f"Bind address unavailable ({bind_host}) — retrying on 127.0.0.1…", "warn")
                 try:
                     server.bind_host = "127.0.0.1"
@@ -594,7 +578,7 @@ def main(page: Page):
             log(f"Failed: {type(ex).__name__}: {ex}", "err")
             state.server_running = False
         render()
-    
+
     async def pick_folder(e=None):
         log("Opening folder picker…", "info")
         try:
@@ -622,6 +606,7 @@ def main(page: Page):
                 time.sleep(0.3)
 
             state.share_dir = str(p)
+            state.folder_summary = "Scanning..."  # Initial state
             persist_settings()
             log(f"Folder: {p}", "ok")
 
@@ -649,8 +634,25 @@ def main(page: Page):
                 except Exception as ex:
                     log(f"Server start failed: {ex}", "err")
                     state.server_running = False
+
+            # Run the folder scan in the background
+            async def _update_folder_summary():
+                try:
+                    loop = asyncio.get_running_loop()
+                    # Offload the blocking folder scan to a thread
+                    info = await loop.run_in_executor(None, scan_folder, str(p))
+                    state.folder_summary = info.summary_hidden_count
+                except Exception as ex:
+                    state.folder_summary = "Unable to read folder"
+                    log(f"Folder scan failed: {ex}", "err")
+                finally:
+                    # Re-render the UI with the new summary
+                    render()
+
+            run_async(_update_folder_summary)
             render()
-        except Exception as ex: log(f"Error: {ex}", "err")
+        except Exception as ex:
+            log(f"Error: {ex}", "err")
 
     async def share_all(e=None):
         if not IS_ANDROID:
@@ -818,7 +820,7 @@ def main(page: Page):
             state.view = index
             render()
         return handler
-    
+
     def set_port(value: str):
         try:
             port_int = int(value)
@@ -894,8 +896,7 @@ def main(page: Page):
         theme_icon, theme_tooltip = _theme_icon()
 
         logo_src = _get_logo_src()
-        
-        # Responsive sizing based on visual hierarchy
+
         logo_size = 52 if is_mobile else 72
         brand_size = 19 if is_mobile else 24
 
@@ -1120,8 +1121,6 @@ def main(page: Page):
 
     run_async(refresh_ip)
 
-    # Deferred device-name detection: `mActivity` isn't ready until the
-    # page is fully mounted, so we re-check here and patch the state.
     def _try_autodetect_device_name():
         if state.device_name in ("", "My Phone", "My Device"):
             try:
@@ -1139,6 +1138,22 @@ def main(page: Page):
     page.add(root_holder)
     render()
     page.update()
+
+    # --- Trigger folder scan on app startup if a folder is already saved ---
+    if state.share_dir:
+        async def _initial_scan():
+            try:
+                loop = asyncio.get_running_loop()
+                info = await loop.run_in_executor(None, scan_folder, state.share_dir)
+                state.folder_summary = info.summary_hidden_count
+                render()
+            except Exception as ex:
+                state.folder_summary = "Unable to read folder"
+                render()
+                log(f"Initial folder scan failed: {ex}", "warn")
+
+        run_async(_initial_scan)
+    # -----------------------------------------------------------------------
 
     first_today = _is_first_launch_today()
 
