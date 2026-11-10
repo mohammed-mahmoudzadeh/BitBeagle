@@ -13,25 +13,30 @@ def TextInput(
     width=None,
     on_change=None,
     disabled: bool = False,
+    read_only: bool = False,
     expand: bool = False,
 ) -> ft.Control:
     """A styled text field.
 
-    Background is always the page color (no gray fill), so it matches
-    Dropdowns and Containers used across the app. When disabled, we use
-    `read_only` and a very subtle opacity, keeping the text readable.
+    Background is always the page color (no gray fill) in both active and
+    disabled states, so it perfectly matches Dropdowns across the app.
     """
+    is_read_only = disabled or read_only
+
+    # Apply border radius directly to the TextField to ensure consistency
+    # with other controls like Dropdown.
     field = ft.TextField(
         hint_text=hint,
         value=value,
         width=width,
         on_change=on_change,
-        read_only=disabled,
+        read_only=is_read_only,
         height=46,
         bgcolor=P["bg"],
-        color=P["text"],
-        text_style=ft.TextStyle(color=P["text"], size=15),
+        color=P["text"] if not disabled else P["text_muted"],
+        text_style=ft.TextStyle(color=P["text"] if not disabled else P["text_muted"], size=15),
         content_padding=ft.Padding.symmetric(horizontal=Space.md, vertical=0),
+        border_radius=Radius.lg, # Ensure exact match with Dropdown
         border={
             ft.ControlState.DEFAULT: ft.OutlineInputBorder(
                 border_radius=Radius.lg,
@@ -39,12 +44,11 @@ def TextInput(
             ),
             ft.ControlState.FOCUSED: ft.OutlineInputBorder(
                 border_radius=Radius.lg,
-                side=ft.BorderSide(1, P["primary"]),
+                side=ft.BorderSide(1, P["primary"] if not disabled else P["border"]), # Don't change border color on focus if disabled
             ),
         },
     )
-    if disabled:
-        field.opacity = 0.9
+
     if expand:
         return ft.Container(content=field, expand=True)
     return field

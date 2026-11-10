@@ -215,7 +215,7 @@ def build_dashboard(P, state, handlers, page_width=1200):
         content=ft.Icon(ft.Icons.LINK_ROUNDED, size=link_icon_size, color=P["text_dim"]),
         padding=ft.Padding.only(top=2),
     )
-    
+
     url_row = ft.Row(
         [
             link_icon,
@@ -268,70 +268,99 @@ def build_dashboard(P, state, handlers, page_width=1200):
     # ============================================================
     # Server card
     # ============================================================
-    port_field = TextInput(
-        P, hint="8000", value=state.port,
-        on_change=lambda e: handlers["set_port"](e.control.value),
-    )
+
+    # --- PORT FIELD ---
     if state.server_running:
-        port_field.read_only = True
-        port_field.opacity = 0.9
-
-    iface_options = [
-        ft.dropdown.Option(key=str(i), text=f"{label} · {ip}")
-        for i, (label, ip) in enumerate(state.interfaces)
-    ] or [ft.dropdown.Option(key="0", text="All Interfaces · 0.0.0.0")]
-
-    iface_common = dict(
-        height=46,
-        bgcolor=P["bg"],
-        border={
-            ft.ControlState.DEFAULT: ft.OutlineInputBorder(
-                border_radius=Radius.lg,
-                side=ft.BorderSide(1, P["border"]),
-            ),
-            ft.ControlState.FOCUSED: ft.OutlineInputBorder(
-                border_radius=Radius.lg,
-                side=ft.BorderSide(1, P["primary"]),
-            ),
-        },
-    )
-
-    if state.server_running:
-        # Static look-alike with rounded corners matching the active dropdown.
-        current_label = "All Interfaces · 0.0.0.0"
-        if 0 <= state.iface_index < len(state.interfaces):
-            label, ip = state.interfaces[state.iface_index]
-            current_label = f"{label} · {ip}"
-        iface_control: ft.Control = ft.Container(
-            content=ft.Text(
-                current_label,
-                color=P["text"],
-                size=15,
-                max_lines=1,
-                overflow=ft.TextOverflow.ELLIPSIS,
-            ),
+        port_field = ft.Container(
+            content=ft.Text(state.port, color=P["text_muted"], size=15),
             height=46,
             bgcolor=P["bg"],
             border=ft.Border.all(1, P["border"]),
             border_radius=Radius.lg,
             padding=ft.Padding.symmetric(horizontal=Space.md, vertical=0),
             alignment=ft.Alignment.CENTER_LEFT,
-            opacity=0.9,
         )
     else:
-        iface_control = ft.Dropdown(
-            key=str(state.iface_index),
-            value=str(state.iface_index),
-            options=iface_options,
-            on_select=lambda e: handlers["on_iface_change"](int(e.control.value or "0")),
-            **iface_common,
-            content_padding=ft.Padding.symmetric(horizontal=Space.md, vertical=0),
-            color=P["text"],
-            text_style=ft.TextStyle(color=P["text"], size=15),
+        port_field = TextInput(
+            P, hint="8000", value=state.port,
+            on_change=lambda e: handlers["set_port"](e.control.value),
         )
 
-    # Port and Interface side-by-side on wide screens, stacked on mobile.
-    # Fixed width for Port keeps 5–6 digits visible on desktop.
+    # --- INTERFACE FIELD (Custom Modern Dropdown) ---
+    iface_options = [
+        ft.PopupMenuItem(
+            content=ft.Container(
+                content=ft.Text(f"{label} · {ip}", size=14, color=P["text"]),
+                padding=ft.Padding.symmetric(horizontal=Space.sm, vertical=Space.xs),
+            ),
+            on_click=lambda e, idx=i: handlers["on_iface_change"](idx)
+        )
+        for i, (label, ip) in enumerate(state.interfaces)
+    ] or [
+        ft.PopupMenuItem(
+            content=ft.Container(
+                content=ft.Text("All Interfaces · 0.0.0.0", size=14, color=P["text"]),
+                padding=ft.Padding.symmetric(horizontal=Space.sm, vertical=Space.xs),
+            )
+        )
+    ]
+
+    current_label = "All Interfaces · 0.0.0.0"
+    if 0 <= state.iface_index < len(state.interfaces):
+        label, ip = state.interfaces[state.iface_index]
+        current_label = f"{label} · {ip}"
+
+    iface_content = ft.Row(
+        [
+            ft.Text(
+                current_label,
+                color=P["text"] if not state.server_running else P["text_muted"],
+                size=15,
+                expand=True,
+                max_lines=1,
+                overflow=ft.TextOverflow.ELLIPSIS,
+            ),
+            ft.Icon(
+                ft.Icons.TUNE_ROUNDED if not state.server_running else ft.Icons.LOCK_OUTLINE_ROUNDED,
+                size=18,
+                color=P["text_muted"]
+            )
+        ],
+        spacing=0,
+        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+    )
+
+    iface_control_base = ft.Container(
+        content=iface_content,
+        height=46,
+        bgcolor=P["bg"],
+        border=ft.Border.all(1, P["border"]),
+        border_radius=Radius.lg,
+        padding=ft.Padding.symmetric(horizontal=Space.md, vertical=0),
+        alignment=ft.Alignment.CENTER_LEFT,
+        animate=ft.Animation(200, ft.AnimationCurve.EASE_OUT),
+    )
+
+    if not state.server_running:
+        # NOTE: Flet 1.0.4 does not support menu_style or menu_padding in PopupMenuButton.
+        # We apply background color, shape, and elevation directly.
+        iface_control = ft.PopupMenuButton(
+            content=iface_control_base,
+            items=iface_options,
+            tooltip="Select Network Interface",
+            bgcolor=P["surface"],
+            elevation=4,
+            shape=ft.RoundedRectangleBorder(radius=Radius.lg),
+        )
+        def _on_hover(e):
+            try:
+                iface_control_base.border = ft.Border.all(1, P["border_strong"] if e.data == "true" else P["border"])
+                iface_control_base.update()
+            except Exception: pass
+        iface_control.on_hover = _on_hover
+    else:
+        iface_control = iface_control_base
+
     if is_narrow:
         port_iface_block = ft.Column(
             [
@@ -347,7 +376,7 @@ def build_dashboard(P, state, handlers, page_width=1200):
             [
                 ft.Container(
                     content=LabeledField(P, "Port", port_field),
-                    width=140,  # Enough for 5-6 digits
+                    width=120,
                 ),
                 ft.Container(width=Space.md),
                 ft.Container(
@@ -514,7 +543,8 @@ def build_dashboard(P, state, handlers, page_width=1200):
     if is_narrow:
         cards_section = ft.Column(
             [server_card, ft.Container(height=Space.sm), folder],
-            spacing=0, tight=True,
+            spacing=0,
+            tight=True,
         )
     else:
         cards_section = ft.Row(
@@ -531,7 +561,7 @@ def build_dashboard(P, state, handlers, page_width=1200):
 
     return page_scaffold(
         P, title="Dashboard",
-        subtitle="Server status and controls",
+        subtitle="Server and controls",
         content=body_content,
         page_width=page_width,
     )
