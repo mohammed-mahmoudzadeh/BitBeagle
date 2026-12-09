@@ -1308,6 +1308,7 @@ footer .pulse {
 .video-wrap:-webkit-full-screen {
   border-radius: 0;
   width: 100vw; height: 100vh;
+  height: 100dvh;           /* mobile: ignore collapsing browser bars */
 }
 .video-wrap:fullscreen .v-ctrl,
 .video-wrap:-webkit-full-screen .v-ctrl {
@@ -1408,4 +1409,80 @@ footer .pulse {
 @keyframes splash-slide {
   0%   { left: -40%; }
   100% { left: 100%; }
+}
+
+/* ============================================================
+   VIDEO PLAYER — mobile, touch, fullscreen
+   ============================================================ */
+.video-wrap { touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+.v-progress { touch-action: none; }
+
+.v-error .v-error-dl {
+  margin-top: 0.25rem;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,0.3);
+  color: #fff; font-size: 0.8rem; text-decoration: none;
+}
+.v-error .v-error-dl:hover { background: rgba(255,255,255,0.1); }
+
+/* Controls respect notches / home indicator (landscape + fullscreen). */
+.v-ctrl {
+  padding-left:  max(1rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+  padding-bottom: calc(0.9rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* Video viewer uses the whole screen on phones. */
+@media (max-width: 640px), (max-height: 500px) {
+  .viewer.is-video .viewer-body { padding: 0; }
+  .viewer.is-video .video-wrap { border-radius: 0; }
+  .viewer.is-video .viewer-content { max-width: none; max-height: none; }
+
+  /* Title bar floats over the video and fades with the controls. */
+  .viewer.is-video { position: fixed; }
+  .viewer.is-video .viewer-top {
+    position: absolute; top: 0; left: 0; right: 0;
+    padding: calc(0.5rem + env(safe-area-inset-top, 0px))
+             max(0.75rem, env(safe-area-inset-right, 0px))
+             0.5rem
+             max(0.75rem, env(safe-area-inset-left, 0px));
+    background: linear-gradient(to bottom, rgba(0,0,0,0.75), rgba(0,0,0,0));
+    border-bottom: none;
+    color: #fff;
+  }
+  .viewer.is-video .viewer-title,
+  .viewer.is-video .viewer-btn { color: #fff; }
+  .viewer.is-video .viewer-btn { background: rgba(0,0,0,0.35); border-color: rgba(255,255,255,0.2); }
+  .viewer.is-video.video-idle .viewer-top {
+    opacity: 0; pointer-events: none; transform: translateY(-8px);
+  }
+}
+
+/* Short landscape phone: compact controls so they don't cover the picture. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .v-ctrl { padding-top: 1.5rem; gap: 0.2rem; }
+  .v-row button { width: 38px; height: 38px; }
+  .v-bigplay { width: 64px; height: 64px; }
+  .v-bigplay svg { width: 26px; height: 26px; }
+  .viewer.is-video .viewer-btn { width: 34px; height: 34px; }
+}
+
+/* Touch screens: bigger hit targets, always-visible scrub handle. */
+@media (pointer: coarse) {
+  .v-row button { width: 42px; height: 42px; }
+  .v-row button svg { width: 22px; height: 22px; }
+  .v-progress { height: 30px; }
+  .v-progress-track { height: 5px; }
+  .v-thumb { transform: translate(-50%, -50%) scale(1); width: 14px; height: 14px; }
+  .v-volume-slider { display: none; }          /* use device volume buttons */
+  .v-menu button { min-height: 40px; }
+}
+
+/* Portrait phones: re-assert sizes after the coarse-pointer rule. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .v-row button { width: 38px; height: 38px; }
+  .v-row button svg { width: 20px; height: 20px; }
+  .v-ctrl { padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+            padding-right: max(0.75rem, env(safe-area-inset-right, 0px)); }
 }

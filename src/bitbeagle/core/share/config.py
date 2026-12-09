@@ -119,7 +119,13 @@ WATCHER_THROTTLE = 1.0
 # File-type groups
 # ============================================================
 PREVIEW_IMAGE = {"png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "avif"}
-PREVIEW_VIDEO = {"mp4", "webm", "ogv", "mov", "m4v", "mkv"}
+# Everything ffmpeg can usually read.  Non-browser-native ones are converted
+# on the fly by playback.py (see decide()).
+PREVIEW_VIDEO = {
+    "mp4", "webm", "ogv", "mov", "m4v", "mkv",
+    "avi", "flv", "wmv", "asf", "mts", "m2ts", "3gp", "3g2",
+    "mpg", "mpeg", "vob", "divx", "f4v", "qt",
+}
 PREVIEW_AUDIO = {"mp3", "wav", "ogg", "flac", "m4a", "aac", "opus"}
 PREVIEW_PDF = {"pdf"}
 PREVIEW_TEXT = {
@@ -129,7 +135,7 @@ PREVIEW_TEXT = {
 
 EXT_GROUPS = {
     "image":   PREVIEW_IMAGE | {"tiff", "heic"},
-    "video":   PREVIEW_VIDEO | {"avi", "flv", "wmv"},
+    "video":   PREVIEW_VIDEO,
     "audio":   PREVIEW_AUDIO,
     "pdf":     PREVIEW_PDF,
     "doc":     {"doc", "docx", "odt", "rtf"},
@@ -145,6 +151,13 @@ EXT_GROUPS = {
 
 MIME_OVERRIDES = {
     "mkv": "video/webm",
+    "avi": "video/x-msvideo",
+    "wmv": "video/x-ms-wmv",
+    "flv": "video/x-flv",
+    "mts": "video/mp2t",
+    "m2ts": "video/mp2t",
+    "3gp": "video/3gpp",
+    "3g2": "video/3gpp2",
     "mov": "video/mp4",
     "m4v": "video/mp4",
     "ogv": "video/ogg",

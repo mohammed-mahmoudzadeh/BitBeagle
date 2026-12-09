@@ -5,6 +5,7 @@ import datetime
 import stat as _stat
 from email.utils import formatdate, parsedate_to_datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from flask import Response, abort, request
 
@@ -33,7 +34,15 @@ def serve_file(path: Path):
     inline = kind in PREVIEW_MIMES_INLINE
 
     def base_headers():
-        safe_name = path.name.replace('"', "")
+        # HTTP headers must be latin-1.  A Persian/Arabic/CJK file name in a
+        # plain filename="..." makes the server drop the connection (the
+        # browser then shows a media error), so send an ASCII fallback plus
+        # the RFC 5987 UTF-8 form.
+        ascii_name = (
+            path.name.encode("ascii", "ignore").decode("ascii")
+            .replace('"', "").replace("\\", "").strip()
+        ) or "file" + (("." + path.suffix.lstrip(".")) if path.suffix else "")
+        disp_tail = f'filename="{ascii_name}"; filename*=UTF-8\'\'{quote(path.name, safe="")}'
         h = {
             "Content-Type": mimetype,
             "Accept-Ranges": "bytes",
@@ -44,8 +53,7 @@ def serve_file(path: Path):
             "Vary": "Range",
         }
         h["Content-Disposition"] = (
-            f'inline; filename="{safe_name}"' if inline
-            else f'attachment; filename="{safe_name}"'
+            f"inline; {disp_tail}" if inline else f"attachment; {disp_tail}"
         )
         return h
 

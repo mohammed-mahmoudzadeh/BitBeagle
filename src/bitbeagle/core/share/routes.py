@@ -17,6 +17,7 @@ from .config import (
 )
 from .files import serve_file
 from .icons import ICON_SVG
+from .playback import register_playback_routes
 from .probe import probe_video_path
 from .search import api_search_route
 from .template import FAVICON_SVG
@@ -155,4 +156,5 @@ def register_routes(app: Flask) -> None:
     def api_search():
         return api_search_route()
 
+    register_playback_routes(app)
     register_access_log(app)

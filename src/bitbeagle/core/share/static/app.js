@@ -360,6 +360,7 @@ function openViewer(data) {
   vMeta.textContent = data.size || '';
   vDownload.href = data.url;
   vContent.innerHTML = '';
+  viewer.classList.remove('is-video', 'video-idle');
   if (currentPlayerCleanup) { try { currentPlayerCleanup(); } catch(e){} currentPlayerCleanup = null; }
 
   const kind = data.kind;
@@ -371,6 +372,7 @@ function openViewer(data) {
     applyPictureTo(img, globalPicture);
     vContent.appendChild(img);
   } else if (kind === 'video') {
+    viewer.classList.add('is-video');
     const r = buildVideoPlayer(src, data.name, data.quality || '', data.qualityTag || '');
     currentPlayerCleanup = r.cleanup;
     vContent.appendChild(r.el);
@@ -397,7 +399,7 @@ function openViewer(data) {
 
 function closeViewer() {
   viewer.classList.remove('open');
-  viewer.classList.remove('video-fullscreen');
+  viewer.classList.remove('video-fullscreen', 'is-video', 'video-idle');
   document.body.style.overflow = '';
   vContent.querySelectorAll('video, audio').forEach(m => {
     try {
@@ -916,6 +918,26 @@ connectSSE();
 // ============================================================
 // VIDEO PLAYER
 // ============================================================
+function videoCaps() {
+  const v = document.createElement('video');
+  const ok = (t) => { try { return !!v.canPlayType(t); } catch(e) { return false; } };
+  return {
+    hevc: ok('video/mp4; codecs="hvc1.1.6.L93.B0"') || ok('video/mp4; codecs="hev1.1.6.L93.B0"'),
+    vp9:  ok('video/webm; codecs="vp9"'),
+    av1:  ok('video/mp4; codecs="av01.0.05M.08"'),
+    ac3:  ok('audio/mp4; codecs="ac-3"'),
+  };
+}
+function subpathFromUrl(u) {
+  try {
+    const p = new URL(u, location.href).pathname;
+    return decodeURIComponent(p.replace(/^\/browse\/?/, ''));
+  } catch(e) { return ''; }
+}
+function isTouchDevice() {
+  return window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+}
+
 function buildVideoPlayer(src, name, quality, qualityTag) {
   const wrap = document.createElement('div');
   wrap.className = 'video-wrap';
@@ -924,7 +946,7 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
   const tagText = qualityTag || '';
 
   wrap.innerHTML = `
-    <video playsinline webkit-playsinline preload="auto" src="${src}"></video>
+    <video playsinline webkit-playsinline preload="metadata"></video>
     <div class="v-loading"></div>
     <div class="v-error">
       <svg viewBox="0 0 24 24">
@@ -933,6 +955,7 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
       </svg>
       <div class="v-error-title">Cannot play this file</div>
       <div class="v-error-msg">Your browser may not support this format or codec. Try downloading it or use another player.</div>
+      <a class="v-error-dl" href="${src}" download>Download file</a>
     </div>
     <button class="v-bigplay show" aria-label="Play">
       <svg viewBox="0 0 24 24"><path d="M9 5.5v13l11-6.5z"/></svg>
@@ -1039,7 +1062,7 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
         <button class="v-pip v-hide-mobile" title="Picture in Picture">
           <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="8" height="6" rx="1"/></svg>
         </button>
-        <button class="v-full v-hide-mobile" title="Fullscreen (F)">
+        <button class="v-full" title="Fullscreen (F)">
           <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
         </button>
       </div>
@@ -1076,6 +1099,172 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
   const seekLeft    = indLeft.querySelector('.v-seek-text');
   const seekRight   = indRight.querySelector('.v-seek-text');
 
+
+  // ----------------------------------------------------------
+  // Source management: direct / remux / transcode
+  //
+  // For non-native files the server streams fragmented MP4, which has no
+  // seekable timeline.  We keep the rest of the player unchanged by exposing
+  // a *virtual* currentTime/duration/buffered on this <video> element and
+  // restarting the stream at an offset (?t=) when seeking outside the buffer.
+  // ----------------------------------------------------------
+  const subpath = subpathFromUrl(src);
+  const proto = HTMLMediaElement.prototype;
+  const nDesc = {
+    currentTime: Object.getOwnPropertyDescriptor(proto, 'currentTime'),
+    duration:    Object.getOwnPropertyDescriptor(proto, 'duration'),
+    buffered:    Object.getOwnPropertyDescriptor(proto, 'buffered'),
+  };
+  let mode = 'direct';          // direct | remux | transcode
+  let info = null;              // /api/playinfo response
+  let offset = 0;               // stream start (seconds) in remux/transcode modes
+  let totalDuration = 0;
+  let virtualHold = null;       // time shown while a seek-reload is pending
+  let reloadTimer = null;
+  let needsLoad = false;        // stream not started yet (lazy, saves CPU)
+  let pendingStart = 0;
+  let resumeHandled = false;
+  let triedConvert = false;
+  const nativeTime = () => nDesc.currentTime.get.call(video);
+
+  Object.defineProperty(video, 'currentTime', {
+    configurable: true,
+    get() {
+      if (virtualHold !== null) return virtualHold;
+      return mode === 'direct' ? nativeTime() : offset + nativeTime();
+    },
+    set(v) { seekTo(v); },
+  });
+  Object.defineProperty(video, 'duration', {
+    configurable: true,
+    get() {
+      return mode === 'direct' ? nDesc.duration.get.call(video) : (totalDuration || NaN);
+    },
+  });
+  Object.defineProperty(video, 'buffered', {
+    configurable: true,
+    get() {
+      const b = nDesc.buffered.get.call(video);
+      if (mode === 'direct') return b;
+      return { length: b.length, start: i => offset + b.start(i), end: i => offset + b.end(i) };
+    },
+  });
+
+  function streamUrl(t) {
+    return '/api/stream?p=' + encodeURIComponent(subpath) +
+           '&mode=' + mode + '&t=' + (t || 0).toFixed(2);
+  }
+
+  let loadToken = 0;
+  async function loadAt(t, autoplay) {
+    clearTimeout(reloadTimer);
+    const token = ++loadToken;
+    virtualHold = (mode === 'direct') ? null : t;
+    needsLoad = false;
+    errorBox.classList.remove('show');
+    loading.classList.add('show');
+
+    // Stream-copy can only start on a keyframe: ask where it really starts so
+    // the timeline stays truthful (transcode starts exactly where asked).
+    if (mode === 'remux' && t > 0) {
+      try {
+        const r = await fetch('/api/keyframe?p=' + encodeURIComponent(subpath) +
+                              '&t=' + t.toFixed(2), { cache: 'no-store' });
+        if (r.ok) t = (await r.json()).t;
+      } catch(e) {}
+      if (token !== loadToken) return;      // superseded by a newer seek
+    }
+
+    virtualHold = null;
+    offset = mode === 'direct' ? 0 : t;
+    video.src = mode === 'direct' ? src : streamUrl(t);
+    if (autoplay) {
+      const p = video.play();
+      if (p && p.catch) p.catch(() => { loading.classList.remove('show'); bigPlay.classList.add('show'); });
+    } else {
+      btnPlay.innerHTML = ICON_PLAY;
+      bigPlay.classList.add('show');
+    }
+  }
+
+  function seekTo(t) {
+    t = Math.max(0, Number(t) || 0);
+    if (totalDuration) t = Math.min(t, totalDuration);
+
+    if (mode === 'direct') { nDesc.currentTime.set.call(video, t); return; }
+
+    if (needsLoad) {                       // nothing loaded yet: just remember it
+      pendingStart = t; virtualHold = t;
+      updateTime(); updateProgress();
+      return;
+    }
+    const local = t - offset;
+    const b = nDesc.buffered.get.call(video);
+    for (let i = 0; i < b.length; i++) {
+      if (local >= b.start(i) && local <= b.end(i) - 0.25) {
+        virtualHold = null;
+        nDesc.currentTime.set.call(video, local);
+        return;
+      }
+    }
+    // Outside the buffered range: restart the stream there (debounced so
+    // dragging the progress bar doesn't spawn one ffmpeg per pixel).
+    const wasPlaying = !video.paused && !video.ended;
+    virtualHold = t;
+    updateTime(); updateProgress();
+    loading.classList.add('show');
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => loadAt(t, wasPlaying), 250);
+  }
+
+  function setErrorText(title, msg) {
+    const tEl = errorBox.querySelector('.v-error-title');
+    const mEl = errorBox.querySelector('.v-error-msg');
+    if (tEl) tEl.textContent = title;
+    if (mEl) mEl.textContent = msg;
+  }
+
+  async function initSource() {
+    const q = new URLSearchParams({ p: subpath });
+    const caps = videoCaps();
+    Object.keys(caps).forEach(k => { if (caps[k]) q.set(k, '1'); });
+    try {
+      const r = await fetch('/api/playinfo?' + q.toString(), { cache: 'no-store' });
+      if (r.ok) info = await r.json();
+    } catch(e) {}
+
+    if (info) {
+      mode = info.mode || 'direct';
+      totalDuration = info.duration || 0;
+    }
+    if (mode === 'direct') { loadAt(0, false); return; }
+
+    // Converted stream: apply resume position ourselves, start lazily on play.
+    resumeHandled = true;
+    const saved = loadResumeTime(src);
+    pendingStart = 0;
+    if (saved > 2 && (!totalDuration || saved < totalDuration - 5)) {
+      pendingStart = saved;
+      virtualHold = saved;
+      showPlayerToast('Resumed at ' + fmt(saved), true);
+    }
+    needsLoad = true;
+    updateTime(); updateProgress();
+    loading.classList.remove('show');
+    bigPlay.classList.add('show');
+  }
+
+  function convertAfterError() {
+    // Native playback failed and the server can convert: retry via ffmpeg.
+    triedConvert = true;
+    const t = nativeTime();
+    mode = 'transcode';
+    totalDuration = (info && info.duration) || 0;
+    resumeHandled = true;
+    showPlayerToast('Converting for playback…', false);
+    loadAt(t, true);
+  }
+
   const ICON_PLAY  = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
   const ICON_PAUSE = '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
 
@@ -1103,6 +1292,7 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
     } catch(e) {}
   }
   function playPause(){
+    if (needsLoad) { loadAt(pendingStart, true); return; }
     if (video.paused) {
       const p = video.play();
       if (p && p.catch) {
@@ -1286,6 +1476,8 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
   function onProgressBar(){ updateProgress(); }
   function onLoadedMeta(){
     updateTime();
+    if (resumeHandled) return;
+    resumeHandled = true;
     const saved = loadResumeTime(src);
     const dur = safeDuration();
     if (saved > 2 && (!dur || saved < dur - 5)) {
@@ -1297,11 +1489,38 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
   function onPlaying(){ loading.classList.remove('show'); errorBox.classList.remove('show'); }
   function onCanPlay(){ loading.classList.remove('show'); }
   function onVideoError(){
+    if (!video.getAttribute('src')) return;      // src was cleared on purpose
     loading.classList.remove('show');
+    if (mode === 'direct' && info && info.ffmpeg && !triedConvert) {
+      convertAfterError();
+      return;
+    }
+    if (mode === 'remux' && !triedConvert) {      // remux failed: re-encode instead
+      triedConvert = true;
+      const t = video.currentTime;
+      mode = 'transcode';
+      showPlayerToast('Converting for playback…', false);
+      loadAt(t, true);
+      return;
+    }
     bigPlay.classList.remove('show');
+    if (mode !== 'direct') {
+      setErrorText('Conversion failed',
+        'The server could not convert this video. Try downloading it and playing it in another player.');
+    } else if (info && !info.ffmpeg) {
+      const codecs = [info.vcodec, info.acodec].filter(Boolean).join(' / ').toUpperCase();
+      setErrorText('Cannot play this video here',
+        'This browser can’t decode' + (codecs ? ' (' + codecs + ')' : ' this format') +
+        ', and the sharing device has no ffmpeg to convert it. Download it to watch in another player.');
+    }
     errorBox.classList.add('show');
   }
-  function onVideoClick(e){ if (e.target === video) playPause(); }
+  let lastTouchTs = 0;
+  function onVideoClick(e){
+    // Touch taps are handled in onVideoTouchStart; ignore the synthetic click.
+    if (Date.now() - lastTouchTs < 700) return;
+    if (e.target === video) playPause();
+  }
 
   let resumeSaveTimer = null;
   function saveResume(){
@@ -1416,10 +1635,12 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
   function wake(){
     wrap.classList.remove('idle');
     wrap.classList.remove('hide-cursor');
+    viewer.classList.remove('video-idle');
     clearTimeout(idleTimer);
     if (!video.paused && !presetOverlay.classList.contains('show')) {
       idleTimer = setTimeout(() => {
         wrap.classList.add('idle');
+        viewer.classList.add('video-idle');
         wrap.classList.add('hide-cursor');
         speedMenu.classList.remove('show');
         pictureMenu.classList.remove('show');
@@ -1427,6 +1648,7 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
     }
   }
   function onVideoPauseClear(){
+    viewer.classList.remove('video-idle');
     clearTimeout(idleTimer);
     wrap.classList.remove('idle');
     wrap.classList.remove('hide-cursor');
@@ -1453,11 +1675,33 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
   }
   if (btnPip) btnPip.addEventListener('click', onPipClick);
 
-  function onFullClick(){
-    if (isFS()) exitFS();
-    else requestFS(wrap);
+  function toggleVideoFS(){
+    if (isFS()) { exitFS(); return; }
+    if (wrap.requestFullscreen || wrap.webkitRequestFullscreen || wrap.msRequestFullscreen) {
+      requestFS(wrap);
+    } else if (video.webkitEnterFullscreen) {
+      // iPhone Safari: only the native video player can go fullscreen.
+      try { video.webkitEnterFullscreen(); } catch(e) {}
+    }
   }
+  function onFullClick(){ toggleVideoFS(); }
   if (btnFull) btnFull.addEventListener('click', onFullClick);
+
+  function onWrapFsChange(){
+    const el = document.fullscreenElement || document.webkitFullscreenElement;
+    const mine = el === wrap;
+    wrap.classList.toggle('is-fs', mine);
+    try {
+      if (mine && isTouchDevice() && video.videoWidth > video.videoHeight &&
+          screen.orientation && screen.orientation.lock) {
+        screen.orientation.lock('landscape').catch(() => {});
+      } else if (!mine && screen.orientation && screen.orientation.unlock) {
+        screen.orientation.unlock();
+      }
+    } catch(e) {}
+  }
+  document.addEventListener('fullscreenchange', onWrapFsChange);
+  document.addEventListener('webkitfullscreenchange', onWrapFsChange);
 
   function cyclePicturePreset(){
     const CORE = PICTURE_PRESET_LIST.slice(0, 5);
@@ -1506,7 +1750,7 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
       video.muted = !video.muted;
       updateMuteIcon();
     } else if (e.key === 'f' || e.key === 'F') {
-      if (isFS()) exitFS(); else requestFS(wrap);
+      toggleVideoFS();
     } else if (e.key === 'c' || e.key === 'C') {
       cyclePicturePreset();
     } else if (e.key === 'p' || e.key === 'P') {
@@ -1534,6 +1778,8 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
 
   function onVideoTouchStart(e){
     const now = Date.now();
+    lastTouchTs = now;
+    const wasIdle = wrap.classList.contains('idle');
     const touch = e.touches[0];
     const rect = video.getBoundingClientRect();
     const x = touch.clientX - rect.left;
@@ -1556,7 +1802,8 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
       clearTimeout(tapTimer);
       tapCount = 0;
       tapTimer = setTimeout(() => {
-        if (tapCount === 0) playPause();
+        // First tap while controls are hidden only reveals them.
+        if (tapCount === 0 && !wasIdle) playPause();
       }, 280);
     }
     lastTapTime = now;
@@ -1600,12 +1847,18 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
   refreshPictureUI();
   setTimeout(() => wrap.focus(), 100);
   wake();
+  initSource();
 
   function cleanup(){
     if (video && video.currentTime > 0) {
       saveResumeTime(src, video.currentTime, video.duration);
     }
     clearTimeout(idleTimer);
+    clearTimeout(reloadTimer);
+    viewer.classList.remove('video-idle');
+    document.removeEventListener('fullscreenchange', onWrapFsChange);
+    document.removeEventListener('webkitfullscreenchange', onWrapFsChange);
+    try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch(e) {}
     clearTimeout(resumeSaveTimer);
     clearTimeout(tapTimer);
     clearTimeout(indLeft._hideTimer);
