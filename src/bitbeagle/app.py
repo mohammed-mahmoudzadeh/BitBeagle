@@ -36,9 +36,6 @@ def run():
     ft.run(main)
 
 
-# ============================================================
-# Splash launch tracker — controls first-run vs. subsequent-run
-# ============================================================
 def _launch_counter_path() -> Path:
     base = Path.home() / ".cache" / "bitbeagle"
     try:
@@ -83,6 +80,20 @@ def _is_first_launch_today() -> bool:
     return False
 
 
+MOBILE_MAX = BP.md          # 768
+NARROW_DESKTOP_MAX = 900
+SIDEBAR_WIDTH = 200
+SIDEBAR_MARGIN = Space.md
+
+# Smallest desktop window. Below this the sidebar layout stops making sense,
+# so the window itself is not allowed to shrink further (handled by the OS via
+# `min_width`; we never fight the window manager by resizing it ourselves).
+DESKTOP_MIN_WINDOW_WIDTH = BP.md
+
+# The maximum width the content column may stretch to on huge monitors.
+CONTENT_MAX_WIDTH = 1100
+
+
 def main(page: Page):
     page.adaptive = True
 
@@ -92,7 +103,8 @@ def main(page: Page):
             page.window.title_bar_buttons_hidden = True
             page.window.width = WINDOW_DEFAULT_WIDTH
             page.window.height = WINDOW_DEFAULT_HEIGHT
-            page.window.min_width = WINDOW_MIN_WIDTH
+
+            page.window.min_width = DESKTOP_MIN_WINDOW_WIDTH
             page.window.min_height = WINDOW_MIN_HEIGHT
         except Exception:
             pass
@@ -606,7 +618,7 @@ def main(page: Page):
                 time.sleep(0.3)
 
             state.share_dir = str(p)
-            state.folder_summary = "Scanning..."  # Initial state
+            state.folder_summary = "Scanning..."
             persist_settings()
             log(f"Folder: {p}", "ok")
 
@@ -635,18 +647,15 @@ def main(page: Page):
                     log(f"Server start failed: {ex}", "err")
                     state.server_running = False
 
-            # Run the folder scan in the background
             async def _update_folder_summary():
                 try:
                     loop = asyncio.get_running_loop()
-                    # Offload the blocking folder scan to a thread
                     info = await loop.run_in_executor(None, scan_folder, str(p))
                     state.folder_summary = info.summary_hidden_count
                 except Exception as ex:
                     state.folder_summary = "Unable to read folder"
                     log(f"Folder scan failed: {ex}", "err")
                 finally:
-                    # Re-render the UI with the new summary
                     render()
 
             run_async(_update_folder_summary)
@@ -875,36 +884,73 @@ def main(page: Page):
         {"icon": ft.Icons.SETTINGS_ROUNDED, "label": "Settings"},
     ]
 
-    _last_wide: bool | None = None
-    SIDEBAR_WIDTH = 200
+    _last_key: tuple | None = None
 
-    def render():
-        nonlocal _last_wide
+    def _layout_for_width(width: int) -> str:
+        if width < MOBILE_MAX:
+            return "mobile"
+        if width < NARROW_DESKTOP_MAX:
+            return "narrow_desktop"
+        return "desktop"
 
-        p = P()
-        page.bgcolor = p["bg"]
-        page.theme_mode = ft.ThemeMode.DARK if current_dark() else ft.ThemeMode.LIGHT
+    def _metrics(width: int) -> dict:
+        """Everything the shell needs that depends on the window width.
 
-        raw_width = page.width or (WINDOW_DEFAULT_WIDTH if not IS_ANDROID else 400)
-        width = int(raw_width)
+        `content_w` is the width the views actually get to lay out in (after the
+        sidebar and the gutters), so view-level breakpoints (BP.md) are evaluated
+        against the real available space, not the raw window width.
+        """
+        layout = _layout_for_width(width)
+        if layout == "mobile":
+            avail = width
+            h_pad, v_pad = Space.md, Space.md
+        else:
+            avail = width - (SIDEBAR_WIDTH + SIDEBAR_MARGIN)
+            h_pad, v_pad = Space.lg, Space.lg
+        avail = max(avail - 2 * h_pad, 0)
+        capped = avail > CONTENT_MAX_WIDTH
+        return {
+            "layout": layout,
+            "h_pad": h_pad,
+            "v_pad": v_pad,
+            "capped": capped,
+            "content_w": CONTENT_MAX_WIDTH if capped else avail,
+        }
 
-        is_mobile = width < BP.md
-        is_narrow_desktop = BP.md <= width < 900
+    def _bucket_key(m: dict) -> tuple:
+        # Only rebuild the UI when something layout-relevant flips; plain
+        # resizing inside a bucket is handled by the fluid (expand) controls.
+        return (m["layout"], m["content_w"] < BP.md, m["capped"])
 
-        _last_wide = not is_mobile
+    def _build_sidebar(p: dict) -> ft.Control:
+        nav = NavSidebar(p, state.view, on_nav, destinations, state=state)
+        return ft.Container(
+            content=nav,
+            width=SIDEBAR_WIDTH,
+            margin=ft.Margin.only(
+                left=SIDEBAR_MARGIN,
+                top=SIDEBAR_MARGIN,
+                bottom=SIDEBAR_MARGIN,
+            ),
+            border=ft.Border.all(1, p["border"]),
+            border_radius=Radius.lg,
+            clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+        )
 
+    def _build_appbar(p: dict, layout: str) -> ft.Control:
         theme_icon, theme_tooltip = _theme_icon()
-
         logo_src = _get_logo_src()
 
-        logo_size = 52 if is_mobile else 72
-        brand_size = 19 if is_mobile else 24
+        if layout == "mobile":
+            logo_size = 52
+            brand_size = 19
+        else:
+            logo_size = 72
+            brand_size = 24
 
         if logo_src:
             brand_logo: ft.Control = ft.Image(
-                src=logo_src,
-                width=logo_size,
-                height=logo_size,
+                src=logo_src, width=logo_size, height=logo_size,
                 fit=ft.BoxFit.CONTAIN,
             )
         else:
@@ -914,170 +960,213 @@ def main(page: Page):
             [
                 ft.Row(
                     [
-                        ft.Text("Bit", size=brand_size, weight=ft.FontWeight.W_800, color=p["text_muted"], font_family="ui-monospace, SF Mono, Menlo, Consolas, monospace"),
-                        ft.Text("Beagle", size=brand_size, weight=ft.FontWeight.W_900, color=p["text"], font_family="ui-monospace, SF Mono, Menlo, Consolas, monospace"),
+                        ft.Text("Bit", size=brand_size, weight=ft.FontWeight.W_800,
+                                color=p["text_muted"],
+                                font_family="ui-monospace, SF Mono, Menlo, Consolas, monospace"),
+                        ft.Text("Beagle", size=brand_size, weight=ft.FontWeight.W_900,
+                                color=p["text"],
+                                font_family="ui-monospace, SF Mono, Menlo, Consolas, monospace"),
                     ],
                     spacing=0, tight=True
                 ),
             ],
-            spacing=0,
-            tight=True,
+            spacing=0, tight=True,
             alignment=ft.MainAxisAlignment.CENTER
         )
 
-        if not is_mobile:
-            header_left = ft.Row(
-                [brand_logo, ft.Container(width=Space.md), brand_column],
-                spacing=0,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                tight=True,
-            )
-
-            icon_size = 44 if not is_narrow_desktop else 40
-            header_content = ft.Row(
-                [
-                    ft.WindowDragArea(content=header_left, maximizable=True),
-                    ft.Container(expand=True),
-                    ft.Container(
-                        content=IconActionButton(p, icon=theme_icon, on_click=cycle_theme, tooltip=theme_tooltip, size=icon_size),
-                        padding=ft.Padding.only(bottom=4),
-                    ),
-                ],
-                spacing=0,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            )
-
-            if is_narrow_desktop:
-                header_content.controls.extend([
-                    ft.Container(width=Space.sm),
-                    ft.Container(
-                        content=IconActionButton(p, icon=ft.Icons.HISTORY_ROUNDED, on_click=_nav_to(1), tooltip="Activity", size=icon_size),
-                        padding=ft.Padding.only(bottom=4),
-                    ),
-                    ft.Container(width=Space.sm),
-                    ft.Container(
-                        content=IconActionButton(p, icon=ft.Icons.SETTINGS_ROUNDED, on_click=_nav_to(2), tooltip="Settings", size=icon_size),
-                        padding=ft.Padding.only(bottom=4),
-                    ),
-                ])
-            else:
-                header_content.controls.extend([
-                    ft.Container(width=Space.md),
-                    _window_controls()
-                ])
-
-            appbar = ft.Container(
-                content=header_content,
-                padding=ft.Padding.symmetric(horizontal=Space.lg, vertical=Space.sm),
-                bgcolor=p["bg"],
-                border=ft.Border.only(bottom=ft.BorderSide(1, p["border"]))
-            )
-        else:
+        if layout == "mobile":
             icon_size = 38
             if state.view == 0:
-                mobile_content = ft.Row(
+                content = ft.Row(
                     [
                         brand_logo,
                         ft.Container(width=Space.sm),
                         brand_column,
                         ft.Container(expand=True),
                         ft.Container(
-                            content=IconActionButton(p, icon=ft.Icons.HISTORY_ROUNDED, on_click=_nav_to(1), tooltip="Activity", size=icon_size),
+                            content=IconActionButton(p, icon=theme_icon,
+                                                     on_click=cycle_theme, tooltip=theme_tooltip,
+                                                     size=icon_size),
                             padding=ft.Padding.only(bottom=4),
                         ),
                         ft.Container(width=Space.sm),
                         ft.Container(
-                            content=IconActionButton(p, icon=ft.Icons.SETTINGS_ROUNDED, on_click=_nav_to(2), tooltip="Settings", size=icon_size),
+                            content=IconActionButton(p, icon=ft.Icons.HISTORY_ROUNDED,
+                                                     on_click=_nav_to(1), tooltip="Activity",
+                                                     size=icon_size),
                             padding=ft.Padding.only(bottom=4),
                         ),
                         ft.Container(width=Space.sm),
                         ft.Container(
-                            content=IconActionButton(p, icon=theme_icon, on_click=cycle_theme, tooltip=theme_tooltip, size=icon_size),
+                            content=IconActionButton(p, icon=ft.Icons.SETTINGS_ROUNDED,
+                                                     on_click=_nav_to(2), tooltip="Settings",
+                                                     size=icon_size),
                             padding=ft.Padding.only(bottom=4),
                         ),
                     ],
                     spacing=0,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 )
-                appbar = ft.Container(
-                    content=mobile_content,
-                    padding=ft.Padding.symmetric(horizontal=Space.md, vertical=Space.sm),
-                    bgcolor=p["bg"],
-                    border=ft.Border.only(bottom=ft.BorderSide(1, p["border"]))
-                )
             else:
-                trailing = [
+                back_btn = IconActionButton(p, icon=ft.Icons.ARROW_BACK_ROUNDED,
+                                            on_click=_nav_to(0), tooltip="Back",
+                                            size=icon_size)
+                title = "Activity" if state.view == 1 else "Settings"
+                return AppBar(p, title=title, subtitle="", leading=back_btn,
+                              trailing=[IconActionButton(p, icon=theme_icon,
+                                                         on_click=cycle_theme,
+                                                         tooltip=theme_tooltip,
+                                                         size=icon_size)])
+
+            return ft.Container(
+                content=content,
+                padding=ft.Padding.symmetric(horizontal=Space.md, vertical=Space.sm),
+                bgcolor=p["bg"],
+                border=ft.Border.only(bottom=ft.BorderSide(1, p["border"])),
+            )
+
+        header_left = ft.Row(
+            [brand_logo, ft.Container(width=Space.md), brand_column],
+            spacing=0,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            tight=True,
+        )
+
+        if layout == "narrow_desktop":
+            icon_size = 40
+            return ft.Container(
+                content=ft.Row(
+                    [
+                        ft.WindowDragArea(content=header_left, maximizable=True),
+                        ft.Container(expand=True),
+                        ft.Container(
+                            content=IconActionButton(p, icon=theme_icon, on_click=cycle_theme,
+                                                     tooltip=theme_tooltip, size=icon_size),
+                            padding=ft.Padding.only(bottom=4),
+                        ),
+                        ft.Container(width=Space.md),
+                        _window_controls(),
+                    ],
+                    spacing=0,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+                padding=ft.Padding.symmetric(horizontal=Space.lg, vertical=Space.sm),
+                bgcolor=p["bg"],
+                border=ft.Border.only(bottom=ft.BorderSide(1, p["border"])),
+            )
+
+        icon_size = 44
+        return ft.Container(
+            content=ft.Row(
+                [
+                    ft.WindowDragArea(content=header_left, maximizable=True),
+                    ft.Container(expand=True),
                     ft.Container(
-                        content=IconActionButton(p, icon=theme_icon, on_click=cycle_theme, tooltip=theme_tooltip, size=icon_size),
+                        content=IconActionButton(p, icon=theme_icon, on_click=cycle_theme,
+                                                 tooltip=theme_tooltip, size=icon_size),
                         padding=ft.Padding.only(bottom=4),
                     ),
-                ]
-                back_btn = IconActionButton(p, icon=ft.Icons.ARROW_BACK_ROUNDED, on_click=_nav_to(0), tooltip="Back", size=icon_size)
-                title = "Activity" if state.view == 1 else "Settings"
-                appbar = AppBar(p, title=title, subtitle="", leading=back_btn, trailing=trailing)
+                    ft.Container(width=Space.md),
+                    _window_controls(),
+                ],
+                spacing=0,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            padding=ft.Padding.symmetric(horizontal=Space.lg, vertical=Space.sm),
+            bgcolor=p["bg"],
+            border=ft.Border.only(bottom=ft.BorderSide(1, p["border"])),
+        )
 
-        effective_width = int(width - (SIDEBAR_WIDTH if not is_mobile else 0))
-        body = build_view(state.view, p, state, handlers, page_width=effective_width)
+    def render():
+        nonlocal _last_key
 
-        sidebar = ft.Container()
-        if not is_mobile:
-            sidebar.content = NavSidebar(p, state.view, on_nav, destinations, state=state)
-            sidebar.visible = True
-        else:
-            sidebar.content = None
-            sidebar.visible = False
+        p = P()
+        page.bgcolor = p["bg"]
+        page.theme_mode = ft.ThemeMode.DARK if current_dark() else ft.ThemeMode.LIGHT
 
-        if IS_ANDROID and is_mobile:
-            top_pad = _safe_area_top()
-        else:
-            top_pad = 0
+        raw_width = page.width or (WINDOW_DEFAULT_WIDTH if not IS_ANDROID else 400)
+        m = _metrics(int(raw_width))
+        layout = m["layout"]
+        _last_key = _bucket_key(m)
+        state.layout = layout
 
-        bottom_pad = 16 if (IS_ANDROID and is_mobile) else 0
+        appbar = _build_appbar(p, layout)
+        body = build_view(state.view, p, state, handlers, page_width=int(m["content_w"]))
 
-        top_spacer = ft.Container(height=top_pad) if top_pad > 0 else None
-        bottom_spacer = ft.Container(height=bottom_pad) if bottom_pad > 0 else None
+        top_pad = _safe_area_top() if (IS_ANDROID and layout == "mobile") else 0
+        bottom_pad = 16 if (IS_ANDROID and layout == "mobile") else 0
 
+        # STRETCH so cards always fill the column instead of shrink-wrapping.
         body_scroll = ft.Column(
             [body],
             spacing=0,
             tight=True,
             scroll=ft.ScrollMode.AUTO,
             expand=True,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         )
+
+        # Fluid by default (expand=True). Only on very wide windows is the
+        # content pinned to CONTENT_MAX_WIDTH and centered by the Row.
+        # (A fixed width together with expand=True is ignored by Flet, which is
+        # what broke the previous version.)
+        if m["capped"]:
+            content_wrapper = ft.Container(content=body_scroll, width=CONTENT_MAX_WIDTH)
+        else:
+            content_wrapper = ft.Container(content=body_scroll, expand=True)
+
         body_container = ft.Container(
-            content=body_scroll,
+            content=ft.Row(
+                [content_wrapper],
+                alignment=ft.MainAxisAlignment.CENTER,
+                vertical_alignment=ft.CrossAxisAlignment.STRETCH,
+                spacing=0,
+                expand=True,
+            ),
             expand=True,
             bgcolor=p["bg"],
+            padding=ft.Padding.symmetric(horizontal=m["h_pad"], vertical=m["v_pad"]),
             clip_behavior=ft.ClipBehavior.HARD_EDGE,
         )
 
-        shell_children: list[ft.Control] = [
-            c for c in [
-                top_spacer,
-                appbar,
+        shell_children: list[ft.Control] = []
+        if top_pad > 0:
+            shell_children.append(ft.Container(height=top_pad))
+        shell_children.append(appbar)
+
+        if layout == "mobile":
+            shell_children.append(
                 ft.Row(
-                    [sidebar, body_container],
+                    [body_container],
                     spacing=0,
                     expand=True,
                     vertical_alignment=ft.CrossAxisAlignment.STRETCH,
-                ),
-                bottom_spacer,
-            ] if c is not None
-        ]
+                )
+            )
+        else:
+            shell_children.append(
+                ft.Row(
+                    [_build_sidebar(p), body_container],
+                    spacing=0,
+                    expand=True,
+                    vertical_alignment=ft.CrossAxisAlignment.STRETCH,
+                )
+            )
+
+        if bottom_pad > 0:
+            shell_children.append(ft.Container(height=bottom_pad))
 
         shell = ft.Column(shell_children, spacing=0, expand=True)
         root_holder.content = ft.Container(shell, bgcolor=p["bg"], expand=True)
         safe_update()
 
-    def on_resize(e):
-        nonlocal _last_wide
+    def on_resize(e=None):
         try:
             raw_width = page.width or (WINDOW_DEFAULT_WIDTH if not IS_ANDROID else 400)
-            width = int(raw_width)
-            new_wide = width >= BP.md
-            if new_wide != _last_wide:
-                _last_wide = new_wide
-            render()
+            # Rebuild only when a breakpoint actually changes. Inside a bucket
+            # the fluid layout already follows the window for free.
+            if _bucket_key(_metrics(int(raw_width))) != _last_key:
+                render()
         except Exception:
             pass
 
@@ -1139,7 +1228,6 @@ def main(page: Page):
     render()
     page.update()
 
-    # --- Trigger folder scan on app startup if a folder is already saved ---
     if state.share_dir:
         async def _initial_scan():
             try:
@@ -1153,7 +1241,6 @@ def main(page: Page):
                 log(f"Initial folder scan failed: {ex}", "warn")
 
         run_async(_initial_scan)
-    # -----------------------------------------------------------------------
 
     first_today = _is_first_launch_today()
 

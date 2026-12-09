@@ -141,11 +141,8 @@ def build_settings(P, state, handlers, page_width=1200):
     )
     if state.server_running:
         device_field.read_only = True
-        device_field.opacity = 0.9
-    if state.server_running:
-        device_field.read_only = True
         device_field.opacity = 0.6
-    
+
     device_field_wrapper = ft.Container(
         content=device_field,
         expand=is_mobile,
@@ -156,10 +153,6 @@ def build_settings(P, state, handlers, page_width=1200):
         P, hint="8000", value=state.port or "8000",
         on_change=lambda e: handlers["set_port"](e.control.value),
     )
-    if state.server_running:
-        default_port_field.read_only = True
-        default_port_field.opacity = 0.9
-    
     if state.server_running:
         default_port_field.read_only = True
         default_port_field.opacity = 0.6
@@ -252,6 +245,32 @@ def build_settings(P, state, handlers, page_width=1200):
     )
 
     # ---- Open Source ----
+    # Side by side when there is room, stacked on narrow content. Never use
+    # `expand` on children of a Column here: the page scrolls vertically, so
+    # the height is unbounded and expand would break the layout.
+    _gh_btn = ActionButton(
+        P, "View on GitHub", icon=ft.Icons.OPEN_IN_NEW_ROUNDED,
+        on_click=handlers["open_github"], kind="secondary",
+    )
+    _issue_btn = ActionButton(
+        P, "Report an issue", icon=ft.Icons.BUG_REPORT_ROUNDED,
+        on_click=handlers["open_issues"], kind="secondary",
+    )
+    if is_mobile:
+        github_buttons = ft.Column(
+            [_gh_btn, _issue_btn],
+            spacing=Space.sm, tight=True,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+        )
+    else:
+        github_buttons = ft.Row(
+            [
+                ft.Container(content=_gh_btn, expand=True),
+                ft.Container(content=_issue_btn, expand=True),
+            ],
+            spacing=Space.sm,
+        )
+
     open_source_card = SectionCard(
         P, dark=state.dark,
         title="Open Source",
@@ -281,30 +300,7 @@ def build_settings(P, state, handlers, page_width=1200):
                     is_mobile=is_mobile,
                 ),
                 ft.Container(height=Space.md),
-                ft.Column(
-                    [
-                        ft.Container(
-                            content=ActionButton(
-                                P, "View on GitHub",
-                                icon=ft.Icons.OPEN_IN_NEW_ROUNDED,
-                                on_click=handlers["open_github"],
-                                kind="secondary",
-                            ),
-                            expand=True,
-                        ),
-                        ft.Container(
-                            content=ActionButton(
-                                P, "Report an issue",
-                                icon=ft.Icons.BUG_REPORT_ROUNDED,
-                                on_click=handlers["open_issues"],
-                                kind="secondary",
-                            ),
-                            expand=True,
-                        ),
-                    ],
-                    spacing=Space.sm,
-                    tight=True,
-                ),
+                github_buttons,
             ],
             spacing=0, tight=True,
         ),
@@ -330,4 +326,5 @@ def build_settings(P, state, handlers, page_width=1200):
         subtitle="Preferences and information",
         content=body,
         page_width=page_width,
+        show_header=state.layout != "mobile",
     )

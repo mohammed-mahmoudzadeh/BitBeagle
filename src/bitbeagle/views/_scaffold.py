@@ -13,11 +13,14 @@ def page_scaffold(
     content: ft.Control = None,
     page_width: int = 1200,
     actions: list | None = None,
+    show_header: bool | None = None,
 ) -> ft.Control:
     """Wrap a view's content in a consistent, responsive page structure."""
 
-    is_desktop = page_width >= BP.md
-    max_w = 880 if is_desktop else None
+    # The in-page header is shown everywhere except the phone layout (where the
+    # app bar already carries the title). `page_width` is the *content* width, so
+    # it can't be used to tell desktop from mobile -- the caller passes it.
+    is_desktop = show_header if show_header is not None else page_width >= BP.md
 
     # ---- Header ----
     header = ft.Container()
@@ -60,29 +63,5 @@ def page_scaffold(
         tight=True,
     )
 
-    if max_w:
-        return ft.Row(
-            [
-                ft.Container(
-                    content=body,
-                    width=max_w,
-                    padding=ft.Padding.symmetric(
-                        horizontal=Space.lg,
-                        vertical=Space.lg,
-                    ),
-                ),
-            ],
-            alignment=ft.MainAxisAlignment.CENTER,
-            vertical_alignment=ft.CrossAxisAlignment.START,
-            expand=True,
-        )
-
-    # Mobile: full-width with 16px gutters
-    return ft.Container(
-        content=body,
-        padding=ft.Padding.symmetric(
-            horizontal=Space.md,
-            vertical=Space.md,
-        ),
-        expand=True,
-    )
+    # Return a fluid container. app.py will wrap this in a padded container.
+    return ft.Container(content=body)

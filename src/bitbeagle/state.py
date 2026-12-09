@@ -20,6 +20,7 @@ class AppState:
 
     # Navigation
     view: int = 0
+    layout: str = "desktop"      # mobile | narrow_desktop | desktop (set by app.render)
 
     # Server
     server_running: bool = False

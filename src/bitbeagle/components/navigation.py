@@ -1,4 +1,14 @@
-"""Sidebar navigation component — modern, minimal, and balanced."""
+"""Sidebar navigation component — modern, minimal, and balanced.
+
+Layout responsibility note
+--------------------------
+This component renders *contents only*. It intentionally does NOT set
+`expand=True`, a fixed `width`, a background, or a border on its root
+container. Those concerns belong to the caller (see `app.py::_build_sidebar`)
+so that the same component can be embedded as a floating card with
+margins and rounded corners, or reused elsewhere without fighting the
+parent's layout.
+"""
 from __future__ import annotations
 
 import asyncio
@@ -9,7 +19,10 @@ from ..theme import Space, Radius
 
 
 def NavSidebar(P, selected_index, on_change, items, state=None):
-    """Modern sidebar with subtle active indicators and hover effects."""
+    """Sidebar contents: nav items + footer status.
+
+    Caller is responsible for wrapping this in a sized/styled container.
+    """
 
     def _nav_item(index, icon, label):
         is_active = selected_index == index
@@ -130,6 +143,9 @@ def NavSidebar(P, selected_index, on_change, items, state=None):
             ),
         ]
 
+    # NOTE: no expand=True, no width, no bgcolor, no border on the root.
+    # The parent supplies those (see app.py::_build_sidebar) so it can be
+    # rendered as a floating card with margins and rounded corners.
     root = ft.Container(
         content=ft.Column(
             [
@@ -143,10 +159,6 @@ def NavSidebar(P, selected_index, on_change, items, state=None):
             spacing=0,
             expand=True,
         ),
-        width=200,
-        bgcolor=P["bg"],
-        border=ft.Border.only(right=ft.BorderSide(1, P["border"])),
-        expand=True,
     )
 
     # Kick off the async pulse once the control is mounted on a page.

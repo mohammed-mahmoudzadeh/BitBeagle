@@ -62,4 +62,5 @@ def build_activity(P, state, handlers, page_width=1200):
         subtitle="Server log history",
         content=body,
         page_width=page_width,
+        show_header=state.layout != "mobile",
     )
