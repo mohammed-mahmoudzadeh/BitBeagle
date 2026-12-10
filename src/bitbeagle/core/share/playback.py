@@ -26,6 +26,7 @@ from pathlib import Path
 from flask import Response, abort, jsonify, request
 
 from .config import FFMPEG_BIN, FFPROBE_BIN, PREVIEW_VIDEO
+from .probe import make_info
 from .utils import get_ext, safe_path
 
 _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
@@ -44,10 +45,33 @@ PIX_OK = {"yuv420p", "yuvj420p", ""}
 # ------------------------------------------------------------
 # Probing
 # ------------------------------------------------------------
+def _fps(rate: str | None) -> float:
+    try:
+        num, _, den = (rate or "0/1").partition("/")
+        d = float(den or 1)
+        return round(float(num) / d, 2) if d else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _rotation(stream: dict) -> int:
+    try:
+        r = int(float((stream.get("tags") or {}).get("rotate", 0)))
+    except (TypeError, ValueError):
+        r = 0
+    for sd in stream.get("side_data_list") or []:
+        if "rotation" in sd:
+            try:
+                r = int(float(sd["rotation"]))
+            except (TypeError, ValueError):
+                pass
+    return r
+
+
 @lru_cache(maxsize=512)
 def _probe(path_str: str, mtime: float, size: int) -> dict | None:
     info = {"vcodec": "", "acodec": "", "pix_fmt": "", "duration": 0.0,
-            "width": 0, "height": 0}
+            "width": 0, "height": 0, "fps": 0.0, "bitrate": 0, "rotation": 0}
     got = False
     if FFPROBE_BIN:
         try:
@@ -68,10 +92,13 @@ def _probe(path_str: str, mtime: float, size: int) -> dict | None:
                         info["pix_fmt"] = (s.get("pix_fmt") or "").lower()
                         info["width"] = int(s.get("width") or 0)
                         info["height"] = int(s.get("height") or 0)
+                        info["fps"] = _fps(s.get("avg_frame_rate") or s.get("r_frame_rate"))
+                        info["rotation"] = _rotation(s)
                     elif s.get("codec_type") == "audio" and not info["acodec"]:
                         info["acodec"] = (s.get("codec_name") or "").lower()
                 try:
                     info["duration"] = float(data.get("format", {}).get("duration") or 0)
+                    info["bitrate"] = int(data.get("format", {}).get("bit_rate") or 0)
                 except (TypeError, ValueError):
                     pass
                 got = True
@@ -279,11 +306,20 @@ def register_playback_routes(app) -> None:
                       request.args.get("force", ""))
         if mode != "direct" and not FFMPEG_BIN:
             mode = "direct"
+        i = info or {}
+        dims = make_info(i.get("width", 0), i.get("height", 0),
+                         i.get("rotation", 0)) if i.get("height") else {}
         resp = jsonify(
             mode=mode,
-            duration=(info or {}).get("duration", 0),
-            vcodec=(info or {}).get("vcodec", ""),
-            acodec=(info or {}).get("acodec", ""),
+            duration=i.get("duration", 0),
+            vcodec=i.get("vcodec", ""),
+            acodec=i.get("acodec", ""),
+            fps=i.get("fps", 0),
+            bitrate=i.get("bitrate", 0),
+            width=dims.get("width", 0),
+            height=dims.get("height", 0),
+            label=dims.get("label", ""),
+            standard=dims.get("standard", ""),
             ffmpeg=bool(FFMPEG_BIN),
         )
         resp.headers["Cache-Control"] = "no-store"

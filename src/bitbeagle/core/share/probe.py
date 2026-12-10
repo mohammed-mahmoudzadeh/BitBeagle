@@ -20,20 +20,50 @@ from .config import (
 # ============================================================
 # Quality labels
 # ============================================================
+_TOLERANCE = 0.95   # 1076p / 1072p etc. still count as 1080p
+
+
+def effective_height(width: int, height: int) -> int:
+    """Height used to classify quality.
+
+    - portrait clips (phones) are classified by their *short* side, not by
+      their 1920px height (a 1080x1920 clip is 1080p, not "2160p")
+    - letterboxed movies (1920x800) are classified by width as a 16:9 frame
+      (that is 1080p, not "800p")
+    """
+    if width and height:
+        long_side, short_side = max(width, height), min(width, height)
+        return max(short_side, round(long_side * 9 / 16))
+    return height or 0
+
+
 def quality_label_from_height(h: int) -> str:
     for height, label in QUALITY_LABELS:
-        if h >= height:
+        if h >= height * _TOLERANCE:
             return label
     return f"{h}p"
 
 
 def standard_name_from_height(h: int) -> str:
-    if h >= 4320: return "8K"
-    if h >= 2160: return "4K"
-    if h >= 1440: return "2K"
-    if h >= 1080: return "FHD"
-    if h >= 720:  return "HD"
+    for limit, name in ((4320, "8K"), (2160, "4K"), (1440, "2K"),
+                        (1080, "FHD"), (720, "HD")):
+        if h >= limit * _TOLERANCE:
+            return name
     return "SD"
+
+
+def make_info(width: int, height: int, rotation: int = 0) -> dict:
+    """Build the probe result from the *stored* size + rotation metadata."""
+    width, height = int(width or 0), int(height or 0)
+    if int(rotation or 0) % 180 == 90:          # phone clips are often rotated
+        width, height = height, width
+    eff = effective_height(width, height)
+    return {
+        "width": width,
+        "height": height,
+        "label": quality_label_from_height(eff),
+        "standard": standard_name_from_height(eff),
+    }
 
 
 # ============================================================
@@ -58,12 +88,12 @@ def _probe_android(path_str: str):
             width = int(w_s) if w_s else 0
             if height <= 0:
                 return None
-            return {
-                "width": width,
-                "height": height,
-                "label": quality_label_from_height(height),
-                "standard": standard_name_from_height(height),
-            }
+            try:
+                rot = int(retriever.extractMetadata(
+                    R.METADATA_KEY_VIDEO_ROTATION) or 0)
+            except Exception:
+                rot = 0
+            return make_info(width, height, rot)
         finally:
             try:
                 retriever.release()
@@ -88,12 +118,11 @@ def _probe_pymediainfo(path_str: str):
             if track.height:
                 height = int(track.height)
                 width = int(track.width) if track.width else 0
-                return {
-                    "width": width,
-                    "height": height,
-                    "label": quality_label_from_height(height),
-                    "standard": standard_name_from_height(height),
-                }
+                try:
+                    rot = int(float(getattr(track, "rotation", 0) or 0))
+                except (TypeError, ValueError):
+                    rot = 0
+                return make_info(width, height, rot)
     except Exception:
         return None
     return None
@@ -125,12 +154,18 @@ def _probe_ffprobe(path_str: str):
 
         height = int(video["height"])
         width = int(video.get("width", 0))
-        return {
-            "width": width,
-            "height": height,
-            "label": quality_label_from_height(height),
-            "standard": standard_name_from_height(height),
-        }
+        rot = 0
+        try:
+            rot = int(float((video.get("tags") or {}).get("rotate", 0)))
+        except (TypeError, ValueError):
+            pass
+        for sd in video.get("side_data_list") or []:
+            if "rotation" in sd:
+                try:
+                    rot = int(float(sd["rotation"]))
+                except (TypeError, ValueError):
+                    pass
+        return make_info(width, height, rot)
     except (subprocess.SubprocessError, json.JSONDecodeError, OSError, ValueError):
         return None
 

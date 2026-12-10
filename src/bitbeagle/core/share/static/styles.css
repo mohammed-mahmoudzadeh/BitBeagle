@@ -1198,65 +1198,6 @@ footer .pulse {
   .v-preset-grid { grid-template-columns: 1fr 1fr; }
 }
 
-.v-quality {
-  width: auto !important;
-  padding: 0 0.6rem !important;
-  gap: 0.4rem;
-  font-size: 0.78rem;
-  font-weight: 500;
-  cursor: default !important;
-  background: transparent !important;
-  border: none !important;
-  outline: none !important;
-  box-shadow: none !important;
-  position: relative;
-  overflow: hidden;
-  border-radius: 8px;
-  pointer-events: none;
-  display: inline-flex;
-  align-items: center;
-  color: #fff;
-}
-.v-quality::after {
-  content: '';
-  position: absolute;
-  top: 0; bottom: 0;
-  left: -40%;
-  width: 40%;
-  background: linear-gradient(90deg,
-    rgba(255,255,255,0) 0%,
-    rgba(255,255,255,0.18) 50%,
-    rgba(255,255,255,0) 100%);
-  filter: blur(6px);
-  animation: qshine 3.2s ease-in-out infinite;
-  pointer-events: none;
-  border-radius: inherit;
-}
-@keyframes qshine {
-  0%   { left: -40%; }
-  60%  { left: 100%; }
-  100% { left: 100%; }
-}
-.v-quality .v-quality-label {
-  min-width: 2.6rem;
-  text-align: left;
-  white-space: nowrap;
-  position: relative;
-  z-index: 1;
-}
-.v-quality .v-quality-tag {
-  display: inline-block;
-  padding: 0.05rem 0.35rem;
-  border-radius: 4px;
-  background: rgba(255,255,255,0.08);
-  color: #fff;
-  font-size: 0.65rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  position: relative;
-  z-index: 1;
-}
-
 .audio-card {
   background: var(--card);
   border: 1px solid var(--border);
@@ -1438,25 +1379,6 @@ footer .pulse {
   .viewer.is-video .viewer-body { padding: 0; }
   .viewer.is-video .video-wrap { border-radius: 0; }
   .viewer.is-video .viewer-content { max-width: none; max-height: none; }
-
-  /* Title bar floats over the video and fades with the controls. */
-  .viewer.is-video { position: fixed; }
-  .viewer.is-video .viewer-top {
-    position: absolute; top: 0; left: 0; right: 0;
-    padding: calc(0.5rem + env(safe-area-inset-top, 0px))
-             max(0.75rem, env(safe-area-inset-right, 0px))
-             0.5rem
-             max(0.75rem, env(safe-area-inset-left, 0px));
-    background: linear-gradient(to bottom, rgba(0,0,0,0.75), rgba(0,0,0,0));
-    border-bottom: none;
-    color: #fff;
-  }
-  .viewer.is-video .viewer-title,
-  .viewer.is-video .viewer-btn { color: #fff; }
-  .viewer.is-video .viewer-btn { background: rgba(0,0,0,0.35); border-color: rgba(255,255,255,0.2); }
-  .viewer.is-video.video-idle .viewer-top {
-    opacity: 0; pointer-events: none; transform: translateY(-8px);
-  }
 }
 
 /* Short landscape phone: compact controls so they don't cover the picture. */
@@ -1465,7 +1387,6 @@ footer .pulse {
   .v-row button { width: 38px; height: 38px; }
   .v-bigplay { width: 64px; height: 64px; }
   .v-bigplay svg { width: 26px; height: 26px; }
-  .viewer.is-video .viewer-btn { width: 34px; height: 34px; }
 }
 
 /* Touch screens: bigger hit targets, always-visible scrub handle. */
@@ -1485,4 +1406,238 @@ footer .pulse {
   .v-row button svg { width: 20px; height: 20px; }
   .v-ctrl { padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
             padding-right: max(0.75rem, env(safe-area-inset-right, 0px)); }
+}
+
+
+/* ============================================================
+   VIDEO VIEWER — no top bar; the player fills the screen
+   ============================================================ */
+.viewer.is-video .viewer-top { display: none; }
+.viewer.is-video .viewer-body { padding: 1rem 1.25rem; }
+
+/* Close button floats on the video and fades with the controls. */
+.v-close {
+  position: absolute; z-index: 6;
+  top: calc(0.75rem + env(safe-area-inset-top, 0px));
+  right: max(0.75rem, env(safe-area-inset-right, 0px));
+  width: 40px; height: 40px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0,0,0,0.5); color: #fff;
+  border: 1px solid rgba(255,255,255,0.18);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  cursor: pointer; padding: 0;
+  transition: opacity 0.3s ease, background 0.15s ease;
+}
+.v-close:hover { background: rgba(0,0,0,0.75); }
+.v-close svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; }
+.video-wrap.idle .v-close { opacity: 0; pointer-events: none; }
+.video-wrap.is-fs .v-close,
+.video-wrap:fullscreen .v-close,
+.video-wrap:-webkit-full-screen .v-close { display: none; }
+
+.v-quality {
+  width: auto !important;
+  padding: 0 0.6rem !important;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: default !important;
+  background: transparent !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  color: #fff;
+}
+.v-quality::after {
+  content: '';
+  position: absolute;
+  top: 0; bottom: 0;
+  left: -40%;
+  width: 40%;
+  background: linear-gradient(90deg,
+    rgba(255,255,255,0) 0%,
+    rgba(255,255,255,0.18) 50%,
+    rgba(255,255,255,0) 100%);
+  filter: blur(6px);
+  animation: qshine 3.2s ease-in-out infinite;
+  pointer-events: none;
+  border-radius: inherit;
+}
+@keyframes qshine {
+  0%   { left: -40%; }
+  60%  { left: 100%; }
+  100% { left: 100%; }
+}
+.v-quality .v-quality-label {
+  min-width: 2.6rem;
+  text-align: left;
+  white-space: nowrap;
+  position: relative;
+  z-index: 1;
+}
+.v-quality .v-quality-tag {
+  display: inline-block;
+  padding: 0.05rem 0.35rem;
+  border-radius: 4px;
+  background: rgba(255,255,255,0.08);
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  position: relative;
+  z-index: 1;
+}
+
+/* Phones (portrait): video at its real aspect ratio, centred. */
+@media (max-width: 640px) {
+  .viewer.is-video .viewer-body {
+    padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px);
+  }
+  .viewer.is-video .video-wrap {
+    flex: 0 0 auto; width: 100%; height: auto;
+    aspect-ratio: var(--ar, 16 / 9);
+    max-height: 100%;
+    border-radius: 0;
+  }
+}
+
+/* Phones (portrait): a calm control row -- play, time, then the essentials. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .v-skip { display: none !important; }          /* double-tap seeks instead */
+  .v-volume { display: none !important; }        /* hardware volume buttons */
+  .v-row { gap: 0.15rem; }
+  .v-row .v-time { margin-right: auto; }         /* push the rest to the right */
+}
+
+/* Phones (landscape): use every pixel for the picture. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .viewer.is-video .viewer-body { padding: 0; }
+  .viewer.is-video .video-wrap {
+    flex: 1 1 auto; width: 100%; height: 100%;
+    aspect-ratio: auto; max-height: none; border-radius: 0;
+  }
+}
+
+/* Touch screens: drop expensive blur effects (smoother playback). */
+@media (pointer: coarse) {
+  .v-close { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(0,0,0,0.6); }
+  .v-bigplay { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(0,0,0,0.35); }
+  .v-volume { display: none !important; }
+}
+
+/* Download confirmation (inside the player so it also works in fullscreen) */
+.v-confirm {
+  position: absolute; inset: 0; z-index: 9;
+  display: none; align-items: center; justify-content: center;
+  background: rgba(0,0,0,0.6);
+  padding: 1rem;
+}
+.v-confirm.show { display: flex; }
+.v-confirm-box {
+  width: min(340px, 100%);
+  background: #1b1d22; color: #fff;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 14px; padding: 1.1rem 1.1rem 0.9rem;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+}
+.v-confirm-title { font-size: 1rem; font-weight: 600; margin-bottom: 0.6rem; }
+.v-confirm-name {
+  font-size: 0.85rem; color: rgba(255,255,255,0.85);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  unicode-bidi: plaintext; text-align: start;
+}
+.v-confirm-meta { font-size: 0.75rem; color: rgba(255,255,255,0.55); margin-top: 0.15rem; min-height: 1em; }
+.v-confirm-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
+.v-confirm-actions button {
+  height: 38px; padding: 0 1rem; border-radius: 9px; cursor: pointer;
+  font-size: 0.85rem; font-weight: 500; border: 1px solid rgba(255,255,255,0.18);
+  background: transparent; color: #fff;
+}
+.v-confirm-actions button:hover { background: rgba(255,255,255,0.08); }
+.v-confirm-actions .v-confirm-ok { background: #fff; color: #111; border-color: #fff; }
+.v-confirm-actions .v-confirm-ok:hover { background: rgba(255,255,255,0.88); }
+
+/* ============================================================
+   Stage: video + its overlays. Controls are a sibling so that on
+   portrait phones they can sit *below* the picture instead of on it.
+   ============================================================ */
+.v-stage {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+/* soft scrim so the close icon is readable on bright pictures */
+.v-stage::before {
+  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 72px;
+  background: linear-gradient(to bottom, rgba(0,0,0,0.55), transparent);
+  pointer-events: none; z-index: 5; transition: opacity 0.3s ease;
+}
+.video-wrap.idle .v-stage::before { opacity: 0; }
+.video-wrap.is-fs .v-stage::before { display: none; }
+
+/* Close: a plain icon, same family as the control icons (no grey disc). */
+.v-close {
+  width: 44px; height: 44px;
+  top: calc(0.35rem + env(safe-area-inset-top, 0px));
+  right: max(0.35rem, env(safe-area-inset-right, 0px));
+  background: transparent; border: none;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  filter: drop-shadow(0 1px 3px rgba(0,0,0,0.7));
+}
+.v-close:hover { background: rgba(255,255,255,0.12); }
+.v-close svg { width: 22px; height: 22px; stroke-width: 1.8; }
+
+/* Portrait phone: picture on top, controls docked underneath (never cover it). */
+@media (max-width: 640px) and (orientation: portrait) {
+  .viewer.is-video .video-wrap:not(.is-fs) {
+    display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
+    aspect-ratio: auto; height: auto; max-height: 100%;
+    background: #000;
+  }
+  .video-wrap:not(.is-fs) .v-stage {
+    position: relative; inset: auto; flex: 0 0 auto;
+    width: 100%; aspect-ratio: var(--ar, 16 / 9);
+    max-height: calc(100dvh - 8.5rem);
+  }
+  .video-wrap:not(.is-fs) .v-ctrl {
+    position: relative; left: auto; right: auto; bottom: auto;
+    padding: 0.5rem 0.9rem calc(0.7rem + env(safe-area-inset-bottom, 0px));
+    background: none; gap: 0.2rem;
+  }
+  /* always visible while docked */
+  .video-wrap:not(.is-fs).idle .v-ctrl { opacity: 1; transform: none; pointer-events: auto; }
+  .video-wrap:not(.is-fs).idle .v-close { opacity: 1; pointer-events: auto; }
+  .video-wrap:not(.is-fs).idle .v-stage::before { opacity: 1; }
+  .video-wrap:not(.is-fs) .v-menu { bottom: 3.4rem; }
+}
+
+/* No big centre play button anywhere: tap the picture or use the play icon. */
+.v-bigplay, .v-bigplay.show { display: none !important; }
+
+/* Portrait phone: one compact "card" -- picture, thin progress, one row of icons. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .viewer.is-video .video-wrap:not(.is-fs) {
+    width: calc(100% - 1.25rem);
+    margin: 0 auto;
+    border-radius: 16px;
+    background: #101216;
+    border: 1px solid rgba(255,255,255,0.08);
+    overflow: hidden;
+  }
+  .video-wrap:not(.is-fs) .v-stage { max-height: calc(100dvh - 7rem); }
+  .video-wrap:not(.is-fs) .v-ctrl {
+    padding: 0.1rem 0.7rem calc(0.45rem + env(safe-area-inset-bottom, 0px));
+    gap: 0;
+  }
+  .video-wrap:not(.is-fs) .v-progress { height: 22px; }
+  .video-wrap:not(.is-fs) .v-progress-track { height: 4px; }
+  .video-wrap:not(.is-fs) .v-thumb { width: 13px; height: 13px; }
+  .video-wrap:not(.is-fs) .v-row { min-height: 42px; }
+  .video-wrap:not(.is-fs) .v-row button { width: 40px; height: 40px; }
+  .video-wrap:not(.is-fs) .v-time { font-size: 0.8rem; opacity: 0.9; }
 }

@@ -373,7 +373,7 @@ function openViewer(data) {
     vContent.appendChild(img);
   } else if (kind === 'video') {
     viewer.classList.add('is-video');
-    const r = buildVideoPlayer(src, data.name, data.quality || '', data.qualityTag || '');
+    const r = buildVideoPlayer(src, data.name, data.quality || '', data.qualityTag || '', data.size || '');
     currentPlayerCleanup = r.cleanup;
     vContent.appendChild(r.el);
   } else if (kind === 'audio') {
@@ -918,6 +918,29 @@ connectSSE();
 // ============================================================
 // VIDEO PLAYER
 // ============================================================
+// Same rules as probe.py so the label matches what the file list shows.
+function videoQualityFromDims(w, h) {
+  if (!w || !h) return null;
+  const eff = Math.max(Math.min(w, h), Math.round(Math.max(w, h) * 9 / 16));
+  const steps = [
+    [4320, '4320p', '8K'], [2160, '2160p', '4K'], [1440, '1440p', '2K'],
+    [1080, '1080p', 'FHD'], [720, '720p', 'HD'], [480, '480p', 'SD'],
+    [360, '360p', 'SD'], [240, '240p', 'SD'], [144, '144p', 'SD'],
+  ];
+  for (const [lim, label, tag] of steps) {
+    if (eff >= lim * 0.95) return { label, tag, w, h };
+  }
+  return { label: eff + 'p', tag: 'SD', w, h };
+}
+const VIDEO_CODEC_NAMES = {
+  h264: 'H.264', hevc: 'H.265', vp9: 'VP9', vp8: 'VP8', av1: 'AV1',
+  mpeg4: 'MPEG-4', mpeg2video: 'MPEG-2', mpeg1video: 'MPEG-1',
+  wmv1: 'WMV', wmv2: 'WMV', wmv3: 'WMV', vc1: 'VC-1', theora: 'Theora', flv1: 'FLV',
+};
+function escapeHtml(t) {
+  return String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
 function videoCaps() {
   const v = document.createElement('video');
   const ok = (t) => { try { return !!v.canPlayType(t); } catch(e) { return false; } };
@@ -938,15 +961,28 @@ function isTouchDevice() {
   return window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
 }
 
-function buildVideoPlayer(src, name, quality, qualityTag) {
+function buildVideoPlayer(src, name, quality, qualityTag, sizeText) {
   const wrap = document.createElement('div');
   wrap.className = 'video-wrap';
 
-  const labelText = quality || '—';
-  const tagText = qualityTag || '';
 
   wrap.innerHTML = `
+    <div class="v-stage">
     <video playsinline webkit-playsinline preload="metadata"></video>
+    <button class="v-close" aria-label="Close" title="Close (Esc)">
+      <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+    </button>
+    <div class="v-confirm" role="dialog" aria-modal="true" aria-label="Download">
+      <div class="v-confirm-box">
+        <div class="v-confirm-title">Download this video?</div>
+        <div class="v-confirm-name" dir="auto"></div>
+        <div class="v-confirm-meta"></div>
+        <div class="v-confirm-actions">
+          <button type="button" class="v-confirm-cancel">Cancel</button>
+          <button type="button" class="v-confirm-ok">Download</button>
+        </div>
+      </div>
+    </div>
     <div class="v-loading"></div>
     <div class="v-error">
       <svg viewBox="0 0 24 24">
@@ -967,6 +1003,7 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
     <div class="v-seek-indicator right">
       <svg viewBox="0 0 24 24"><path d="M13 5l9 7-9 7V5zM2 5l9 7-9 7V5z"/></svg>
       <span class="v-seek-text"></span>
+    </div>
     </div>
     <div class="v-menu v-speed-menu">
       ${[0.5,0.75,1,1.25,1.5,2].map(s =>
@@ -1038,8 +1075,11 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
             <circle cx="16" cy="12" r="2"/>
             <circle cx="10" cy="18" r="2"/>
           </svg>
-          <span class="v-quality-label">${labelText}</span>
-          ${tagText ? `<span class="v-quality-tag">${tagText}</span>` : ''}
+          <span class="v-quality-label">${quality || '—'}</span>
+          ${qualityTag ? `<span class="v-quality-tag">${qualityTag}</span>` : ''}
+        </button>
+        <button class="v-dl" title="Download" aria-label="Download">
+          <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>
         </button>
         <button class="v-picture v-hide-mobile" title="Picture settings (C to cycle)">
           <svg viewBox="0 0 24 24">
@@ -1237,6 +1277,7 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
       mode = info.mode || 'direct';
       totalDuration = info.duration || 0;
     }
+    renderInfo();
     if (mode === 'direct') { loadAt(0, false); return; }
 
     // Converted stream: apply resume position ourselves, start lazily on play.
@@ -1262,8 +1303,92 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
     totalDuration = (info && info.duration) || 0;
     resumeHandled = true;
     showPlayerToast('Converting for playback…', false);
+    renderInfo();
     loadAt(t, true);
   }
+
+
+  // ----------------------------------------------------------
+  // Quality button in the control row (same look as always; the values are
+  // corrected once the real size of the file is known)
+  // ----------------------------------------------------------
+  const qBtn = wrap.querySelector('.v-quality');
+  const qLabel = qBtn.querySelector('.v-quality-label');
+  let qTag = qBtn.querySelector('.v-quality-tag');
+
+  function renderInfo() {
+    // Prefer the server probe (knows rotation), then what the browser
+    // actually decoded, then what the file list said.
+    let q = null;
+    if (info && info.height) q = { label: info.label, tag: info.standard, w: info.width, h: info.height };
+    else if (video.videoWidth) q = videoQualityFromDims(video.videoWidth, video.videoHeight);
+    if (!q) return;
+
+    qLabel.textContent = q.label;
+    if (q.tag) {
+      if (!qTag) {
+        qTag = document.createElement('span');
+        qTag.className = 'v-quality-tag';
+        qBtn.appendChild(qTag);
+      }
+      qTag.textContent = q.tag;
+    } else if (qTag) { qTag.remove(); qTag = null; }
+
+    const bits = [];
+    if (q.w) bits.push(q.w + '×' + q.h);
+    if (info && info.vcodec) bits.push(VIDEO_CODEC_NAMES[info.vcodec] || info.vcodec.toUpperCase());
+    if (info && info.fps > 0) bits.push(Math.round(info.fps) + ' fps');
+    if (mode !== 'direct') bits.push('converted for your browser');
+    qBtn.title = bits.join(' · ');
+  }
+
+  function onMetaForInfo() {
+    if (video.videoWidth) wrap.style.setProperty('--ar', video.videoWidth + ' / ' + video.videoHeight);
+    renderInfo();
+  }
+  video.addEventListener('loadedmetadata', onMetaForInfo);
+  video.addEventListener('resize', onMetaForInfo);
+  wrap.querySelector('.v-close').addEventListener('click', (e) => { e.stopPropagation(); closeViewer(); });
+  renderInfo();
+
+  // ----------------------------------------------------------
+  // Download: ask first, then download, then tell the user
+  // ----------------------------------------------------------
+  const confirmEl = wrap.querySelector('.v-confirm');
+  const btnDl = wrap.querySelector('.v-dl');
+  confirmEl.querySelector('.v-confirm-name').textContent = name;
+  confirmEl.querySelector('.v-confirm-meta').textContent = sizeText || '';
+
+  function openDownloadConfirm() {
+    confirmEl.classList.add('show');
+    clearTimeout(idleTimer);
+    wrap.classList.remove('idle');
+    confirmEl.querySelector('.v-confirm-ok').focus();
+  }
+  function closeDownloadConfirm() {
+    confirmEl.classList.remove('show');
+    wrap.focus();
+    wake();
+  }
+  function startDownload() {
+    closeDownloadConfirm();
+    const a = document.createElement('a');
+    a.href = src;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showPlayerToast('Download started — check your downloads', false);
+  }
+  btnDl.addEventListener('click', (e) => { e.stopPropagation(); openDownloadConfirm(); });
+  confirmEl.querySelector('.v-confirm-ok').addEventListener('click', startDownload);
+  confirmEl.querySelector('.v-confirm-cancel').addEventListener('click', closeDownloadConfirm);
+  confirmEl.addEventListener('click', (e) => { e.stopPropagation(); if (e.target === confirmEl) closeDownloadConfirm(); });
+  confirmEl.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+  confirmEl.addEventListener('keydown', (e) => {
+    e.stopPropagation();                       // don't trigger player shortcuts / viewer close
+    if (e.key === 'Escape') { e.preventDefault(); closeDownloadConfirm(); }
+  });
 
   const ICON_PLAY  = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
   const ICON_PAUSE = '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
@@ -1637,7 +1762,7 @@ function buildVideoPlayer(src, name, quality, qualityTag) {
     wrap.classList.remove('hide-cursor');
     viewer.classList.remove('video-idle');
     clearTimeout(idleTimer);
-    if (!video.paused && !presetOverlay.classList.contains('show')) {
+    if (!video.paused && !presetOverlay.classList.contains('show') && !confirmEl.classList.contains('show')) {
       idleTimer = setTimeout(() => {
         wrap.classList.add('idle');
         viewer.classList.add('video-idle');
