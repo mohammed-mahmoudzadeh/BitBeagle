@@ -20,7 +20,7 @@ def StatusChip(P, text, tone="neutral"):
     # Chip colors follow the monochrome palette.
     map_ = {
         "neutral": (P["text_muted"],    P["surface_2"],  P["border"]),
-        "online":  (P["text"],          P["surface_2"],  P["border"]),
+        "online":  (P["success"],       P["success_bg"], ft.Colors.with_opacity(0.35, "#22c55e")),
         "offline": (P["text_muted"],    P["surface_2"],  P["border"]),
         "error":   (P["error"],         P["error_bg"],   P["error"]),
         "warning": (P["warning"],       P["warning_bg"], P["warning"]),

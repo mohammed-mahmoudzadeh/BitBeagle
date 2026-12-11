@@ -156,28 +156,6 @@ def main(page: Page):
 
     refresh_palette()
 
-    def _safe_area_top() -> int:
-        if not IS_ANDROID:
-            return 0
-        try:
-            from jnius import autoclass  # type: ignore[import-not-found]
-            activity_host = os.getenv("MAIN_ACTIVITY_HOST_CLASS_NAME")
-            if activity_host:
-                host = autoclass(activity_host)
-                activity = host.mActivity
-            else:
-                from android import mActivity as activity  # type: ignore[import-not-found]
-            if activity is None:
-                return 18
-            res = activity.getResources()
-            res_id = res.getIdentifier("status_bar_height", "dimen", "android")
-            if res_id > 0:
-                raw = int(res.getDimensionPixelSize(res_id))
-                return max(raw - 18, 18)
-        except Exception:
-            pass
-        return 18
-
     _here = Path(__file__).resolve()
     _asset_candidates = [
         _here.parent.parent / "assets",
@@ -932,8 +910,9 @@ def main(page: Page):
                 top=SIDEBAR_MARGIN,
                 bottom=SIDEBAR_MARGIN,
             ),
+            bgcolor=ft.Colors.with_opacity(0.78, p["surface"]),
             border=ft.Border.all(1, p["border"]),
-            border_radius=Radius.lg,
+            border_radius=Radius.xl,
             clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
         )
 
@@ -942,16 +921,24 @@ def main(page: Page):
         logo_src = _get_logo_src()
 
         if layout == "mobile":
-            logo_size = 52
-            brand_size = 19
+            logo_size = 34
+            brand_size = 18
         else:
-            logo_size = 72
-            brand_size = 24
+            logo_size = 36
+            brand_size = 20
 
+        tile = logo_size + 8
         if logo_src:
-            brand_logo: ft.Control = ft.Image(
-                src=logo_src, width=logo_size, height=logo_size,
-                fit=ft.BoxFit.CONTAIN,
+            brand_logo: ft.Control = ft.Container(
+                content=ft.Image(
+                    src=logo_src, width=logo_size - 6, height=logo_size - 6,
+                    fit=ft.BoxFit.CONTAIN,
+                ),
+                width=tile, height=tile,
+                alignment=ft.Alignment.CENTER,
+                bgcolor=p["surface_2"],
+                border=ft.Border.all(1, p["border"]),
+                border_radius=Radius.lg,
             )
         else:
             brand_logo = ft.Icon(ft.Icons.FOLDER_SHARED_ROUNDED, size=logo_size, color=p["text"])
@@ -1021,7 +1008,6 @@ def main(page: Page):
             return ft.Container(
                 content=content,
                 padding=ft.Padding.symmetric(horizontal=Space.md, vertical=Space.sm),
-                bgcolor=p["bg"],
                 border=ft.Border.only(bottom=ft.BorderSide(1, p["border"])),
             )
 
@@ -1051,7 +1037,6 @@ def main(page: Page):
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
                 padding=ft.Padding.symmetric(horizontal=Space.lg, vertical=Space.sm),
-                bgcolor=p["bg"],
                 border=ft.Border.only(bottom=ft.BorderSide(1, p["border"])),
             )
 
@@ -1073,7 +1058,6 @@ def main(page: Page):
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
             padding=ft.Padding.symmetric(horizontal=Space.lg, vertical=Space.sm),
-            bgcolor=p["bg"],
             border=ft.Border.only(bottom=ft.BorderSide(1, p["border"])),
         )
 
@@ -1092,9 +1076,6 @@ def main(page: Page):
 
         appbar = _build_appbar(p, layout)
         body = build_view(state.view, p, state, handlers, page_width=int(m["content_w"]))
-
-        top_pad = _safe_area_top() if (IS_ANDROID and layout == "mobile") else 0
-        bottom_pad = 16 if (IS_ANDROID and layout == "mobile") else 0
 
         # STRETCH so cards always fill the column instead of shrink-wrapping.
         body_scroll = ft.Column(
@@ -1124,15 +1105,12 @@ def main(page: Page):
                 expand=True,
             ),
             expand=True,
-            bgcolor=p["bg"],
+            
             padding=ft.Padding.symmetric(horizontal=m["h_pad"], vertical=m["v_pad"]),
             clip_behavior=ft.ClipBehavior.HARD_EDGE,
         )
 
-        shell_children: list[ft.Control] = []
-        if top_pad > 0:
-            shell_children.append(ft.Container(height=top_pad))
-        shell_children.append(appbar)
+        shell_children: list[ft.Control] = [appbar]
 
         if layout == "mobile":
             shell_children.append(
@@ -1153,11 +1131,25 @@ def main(page: Page):
                 )
             )
 
-        if bottom_pad > 0:
-            shell_children.append(ft.Container(height=bottom_pad))
-
         shell = ft.Column(shell_children, spacing=0, expand=True)
-        root_holder.content = ft.Container(shell, bgcolor=p["bg"], expand=True)
+        if IS_ANDROID:
+            # Let Flutter tell us the real insets (status bar, camera cut-out,
+            # gesture bar) so the header sits at the same, correct distance on
+            # every phone instead of a hand-measured guess.
+            shell = ft.SafeArea(
+                shell,
+                minimum_padding=ft.Padding.only(top=4, bottom=4),
+                expand=True,
+            )
+        root_holder.content = ft.Container(
+            shell,
+            expand=True,
+            gradient=ft.LinearGradient(
+                begin=ft.Alignment.TOP_CENTER,
+                end=ft.Alignment.BOTTOM_CENTER,
+                colors=[p["bg_top"], p["bg_bottom"]],
+            ),
+        )
         safe_update()
 
     def on_resize(e=None):

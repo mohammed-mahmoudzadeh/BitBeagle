@@ -4,6 +4,7 @@ from __future__ import annotations
 import flet as ft
 
 from ..theme import Space, Radius, Type
+from ..theme.colors import card_shadow
 
 
 def SectionCard(P, content, dark=True, padding: int | ft.Padding = Space.lg,
@@ -36,6 +37,7 @@ def SectionCard(P, content, dark=True, padding: int | ft.Padding = Space.lg,
         bgcolor=P["surface"],
         border=ft.Border.all(1, P["border"]),
         border_radius=Radius.xl,
+        shadow=card_shadow(dark),
         animate=ft.Animation(200, ft.AnimationCurve.EASE_OUT),
     )
 

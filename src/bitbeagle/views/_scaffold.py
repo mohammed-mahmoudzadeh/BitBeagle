@@ -27,11 +27,12 @@ def page_scaffold(
     if is_desktop:
         title_col = ft.Column(
             [
-                ft.Text(title, color=P["text"], **Type.headline_sm),
+                ft.Text(title, color=P["text"], size=24, weight=ft.FontWeight.W_700,
+                        font_family=Type.family),
                 ft.Text(subtitle, color=P["text_muted"], **Type.body_sm)
                 if subtitle else ft.Container(),
             ],
-            spacing=2,
+            spacing=4,
             tight=True,
             expand=True,
         )
@@ -40,15 +41,7 @@ def page_scaffold(
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )
         header = ft.Column(
-            [
-                header_row,
-                ft.Container(
-                    height=1,
-                    bgcolor=P["border"],
-                    margin=ft.Margin.only(top=Space.md),
-                ),
-                ft.Container(height=Space.lg),
-            ],
+            [header_row, ft.Container(height=Space.lg)],
             spacing=0,
             tight=True,
         )

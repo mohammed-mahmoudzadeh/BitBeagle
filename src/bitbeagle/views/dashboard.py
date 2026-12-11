@@ -367,19 +367,41 @@ def build_dashboard(P, state, handlers, page_width=1200):
         content=server_content,
     )
 
+    def _short_path(path: str, limit: int = 38) -> str:
+        """Keep the *end* of a long path (the part that identifies the folder)."""
+        if len(path) <= limit:
+            return path
+        tail = path[-(limit - 1):]
+        cut = tail.find("/")
+        if 0 <= cut < len(tail) - 6:
+            tail = tail[cut:]
+        return "\u2026" + tail
+
     def _folder_info_block(name, path, summary, icon):
+        lines = [
+            ft.Text(name, color=P["text"], size=15, weight=ft.FontWeight.W_600,
+                    max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+        ]
+        if path:
+            lines.append(ft.Text(
+                _short_path(path), color=P["text_muted"], size=12,
+                max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, tooltip=path,
+            ))
+        if summary:
+            lines.append(ft.Text(
+                summary, color=P["text_dim"], size=12, weight=ft.FontWeight.W_500,
+                max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,
+            ))
         return ft.Container(
             content=ft.Row([
-                ft.Container(content=ft.Icon(icon, size=24, color=P["text"]),
-                             width=40, alignment=ft.Alignment.CENTER),
-                ft.Container(width=8),
-                ft.Column([
-                    ft.Text(name, color=P["text"], size=15, weight=ft.FontWeight.W_600, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-                    ft.Container(height=2),
-                    ft.Text(f"{path}  ·  {summary}" if path else summary,
-                            color=P["text_muted"], size=12, weight=ft.FontWeight.W_400, max_lines=1,
-                            overflow=ft.TextOverflow.ELLIPSIS, tooltip=f"{path}  ·  {summary}" if path else summary),
-                ], spacing=0, tight=True, expand=True),
+                ft.Container(
+                    content=ft.Icon(icon, size=22, color=P["text"]),
+                    width=44, height=44, alignment=ft.Alignment.CENTER,
+                    bgcolor=P["surface_2"], border=ft.Border.all(1, P["border"]),
+                    border_radius=Radius.lg,
+                ),
+                ft.Container(width=Space.md),
+                ft.Column(lines, spacing=2, tight=True, expand=True),
             ], vertical_alignment=ft.CrossAxisAlignment.CENTER),
             padding=ft.Padding.only(top=Space.sm, bottom=Space.sm),
         )
