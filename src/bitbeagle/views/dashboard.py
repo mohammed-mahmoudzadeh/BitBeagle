@@ -191,6 +191,14 @@ def build_dashboard(P, state, handlers, page_width=1200):
     if is_narrow:
         hero_content = ft.Column([
             ft.Row([
+                # Status dot instead of a chip: a chip pushes the QR button
+                # off the row on narrow phones.
+                ft.Container(
+                    width=9, height=9, border_radius=5,
+                    bgcolor=P["status_online"] if state.server_running else P["status_offline"],
+                    tooltip="Online" if state.server_running else "Offline",
+                ),
+                ft.Container(width=Space.sm),
                 ft.Text("Access URL", color=P["text"], size=15, weight=ft.FontWeight.W_600),
                 ft.Container(expand=True),
                 _copy_url_button(P, handlers, 32), ft.Container(width=Space.sm),
@@ -228,25 +236,22 @@ def build_dashboard(P, state, handlers, page_width=1200):
         )
     else:
         port_field = ft.Container(
-            content=ft.Row(
-                [
-                    ft.TextField(
-                        value=state.port,
-                        on_change=lambda e: handlers["set_port"](e.control.value),
-                        height=44, bgcolor=ft.Colors.TRANSPARENT, color=P["text"],
-                        text_style=ft.TextStyle(color=P["text"], size=15),
-                        content_padding=ft.Padding.symmetric(horizontal=Space.md, vertical=0),
-                        border=ft.InputBorder.NONE, cursor_color=P["primary"],
-                        expand=True,
-                    ),
-                ],
-                height=46, expand=True,
-                alignment=ft.MainAxisAlignment.START,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            content=ft.TextField(
+                value=state.port,
+                on_change=lambda e: handlers["set_port"](e.control.value),
+                bgcolor=ft.Colors.TRANSPARENT, color=P["text"],
+                text_style=ft.TextStyle(color=P["text"], size=15),
+                content_padding=ft.Padding.all(0), dense=True,
+                text_vertical_align=0,
+                border=ft.NoInputBorder(), cursor_color=P["primary"],
             ),
             height=46, bgcolor=P["bg"],
             border=ft.Border.all(1, P["border"]),
-            border_radius=Radius.lg, padding=0, expand=True,
+            border_radius=Radius.lg,
+            # TextField keeps a few px of internal inset; compensate so the
+            # value lines up with the Interface text below it.
+            padding=ft.Padding.only(left=Space.md - 4, right=Space.md),
+            alignment=ft.Alignment.CENTER_LEFT, expand=True,
         )
 
     iface_options = [
@@ -378,6 +383,7 @@ def build_dashboard(P, state, handlers, page_width=1200):
         return "\u2026" + tail
 
     def _folder_info_block(name, path, summary, icon):
+        """One tidy inset: icon | name, path, summary (all left-aligned)."""
         lines = [
             ft.Text(name, color=P["text"], size=15, weight=ft.FontWeight.W_600,
                     max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
@@ -388,22 +394,24 @@ def build_dashboard(P, state, handlers, page_width=1200):
                 max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, tooltip=path,
             ))
         if summary:
+            lines.append(ft.Container(height=2))
             lines.append(ft.Text(
                 summary, color=P["text_dim"], size=12, weight=ft.FontWeight.W_500,
                 max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,
             ))
         return ft.Container(
-            content=ft.Row([
-                ft.Container(
-                    content=ft.Icon(icon, size=22, color=P["text"]),
-                    width=44, height=44, alignment=ft.Alignment.CENTER,
-                    bgcolor=P["surface_2"], border=ft.Border.all(1, P["border"]),
-                    border_radius=Radius.lg,
-                ),
-                ft.Container(width=Space.md),
-                ft.Column(lines, spacing=2, tight=True, expand=True),
-            ], vertical_alignment=ft.CrossAxisAlignment.CENTER),
-            padding=ft.Padding.only(top=Space.sm, bottom=Space.sm),
+            content=ft.Row(
+                [
+                    ft.Icon(icon, size=24, color=P["text_dim"]),
+                    ft.Column(lines, spacing=2, tight=True, expand=True),
+                ],
+                spacing=Space.md,                      # Row default is 10: be explicit
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            padding=ft.Padding.symmetric(horizontal=Space.md, vertical=Space.md),
+            bgcolor=P["surface_2"],
+            border=ft.Border.all(1, P["border"]),
+            border_radius=Radius.lg,
         )
 
     folder_buttons = ft.Row([
@@ -417,11 +425,11 @@ def build_dashboard(P, state, handlers, page_width=1200):
         folder_summary = state.folder_summary or "Scanning..."
 
         if IS_ANDROID and folder_name == "Internal Storage":
-            folder_icon = ft.Icons.PHONE_ANDROID_ROUNDED
+            folder_icon = ft.Icons.PHONE_ANDROID_OUTLINED
         elif not IS_ANDROID and state.share_dir == str(os.path.expanduser("~")):
-            folder_icon = ft.Icons.COMPUTER_ROUNDED
+            folder_icon = ft.Icons.COMPUTER_OUTLINED
         else:
-            folder_icon = ft.Icons.FOLDER_ROUNDED
+            folder_icon = ft.Icons.FOLDER_OUTLINED
 
         if is_narrow:
             folder_content = ft.Column([

@@ -921,24 +921,18 @@ def main(page: Page):
         logo_src = _get_logo_src()
 
         if layout == "mobile":
-            logo_size = 34
-            brand_size = 18
+            logo_size = 42
+            brand_size = 19
         else:
-            logo_size = 36
-            brand_size = 20
+            logo_size = 46
+            brand_size = 21
 
-        tile = logo_size + 8
         if logo_src:
-            brand_logo: ft.Control = ft.Container(
-                content=ft.Image(
-                    src=logo_src, width=logo_size - 6, height=logo_size - 6,
-                    fit=ft.BoxFit.CONTAIN,
-                ),
-                width=tile, height=tile,
-                alignment=ft.Alignment.CENTER,
-                bgcolor=p["surface_2"],
-                border=ft.Border.all(1, p["border"]),
-                border_radius=Radius.lg,
+            # Plain image: the artwork already has its own shape, a backing
+            # tile only muddies it.
+            brand_logo: ft.Control = ft.Image(
+                src=logo_src, width=logo_size, height=logo_size,
+                fit=ft.BoxFit.CONTAIN,
             )
         else:
             brand_logo = ft.Icon(ft.Icons.FOLDER_SHARED_ROUNDED, size=logo_size, color=p["text"])
